@@ -109,7 +109,7 @@ function mainPlant(s, p, uid) {
   }
   if (idx >= 4 && idx <= 5) {
     // Season turns: a pond and a small fruit tree appear.
-    out += `<ellipse cx="92" cy="${GROUND_Y + 22}" rx="34" ry="9" fill="${idx === 5 ? '#e8b567' : '#7fb8d4'}" opacity=".9"/>`;
+    out += `<ellipse cx="100" cy="${GROUND_Y + 22}" rx="28" ry="9" fill="${idx === 5 ? '#e8b567' : '#7fb8d4'}" opacity=".9"/>`;
     const ripe = idx === 5 ? '#e8832a' : '#a9c24a';
     out += `<g transform="translate(-34 0)"><rect x="226" y="${GROUND_Y - 34}" width="6" height="40" fill="#6b4a2c"/><circle cx="229" cy="${GROUND_Y - 44}" r="24" fill="${p.leaf}"/>` +
       [[-10, -50], [8, -40], [-2, -34], [12, -54]].map(([dx, dy]) => `<circle cx="${229 + dx}" cy="${GROUND_Y + dy}" r="3.4" fill="${ripe}"/>`).join('') + '</g>';
@@ -180,7 +180,9 @@ export function renderGarden(s, presses, uid = 'g') {
   const droop = dim ? `transform="rotate(${dim * 2.5} 150 ${GROUND_Y})"` : '';
   const hint = s.nextStage ? sealedHint(s.stageIndex + 1, uid) : '';
   return `<svg class="garden${dim ? ' dimmed' : ''}" viewBox="0 0 300 300" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Your garden, ${s.stage.name} stage${dim ? ', resting and waiting for you' : ''}" xmlns="http://www.w3.org/2000/svg" ${filter}>` +
-    skyAndGround(p, s.stageIndex, uid) + hint +
+    skyAndGround(p, s.stageIndex, uid) +
+    // Scaled about the ground line so the scene fits the band a narrow phone shows (about x 80-220).
+    `<g transform="translate(150 ${GROUND_Y}) scale(.85) translate(-150 -${GROUND_Y})">` + hint +
     `<g ${droop}>${mainPlant(s, p, uid)}</g>` +
-    microChanges(presses, s, p) + '</svg>';
+    microChanges(presses, s, p) + '</g></svg>';
 }
