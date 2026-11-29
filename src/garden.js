@@ -67,17 +67,17 @@ const CATALOG = [
 
 function skyAndGround(p, stageIdx, uid) {
   const sun = stageIdx === 5
-    ? `<circle cx="236" cy="190" r="26" fill="#ffd27a" opacity=".85"/>`
+    ? `<circle cx="200" cy="190" r="26" fill="#ffd27a" opacity=".85"/>`
     : stageIdx === 4
-      ? `<circle cx="244" cy="52" r="18" fill="#ffd9a8" opacity=".9"/>`
-      : `<circle cx="244" cy="48" r="16" fill="#fff1b8" opacity=".9"/>`;
+      ? `<circle cx="204" cy="52" r="18" fill="#ffd9a8" opacity=".9"/>`
+      : `<circle cx="204" cy="48" r="16" fill="#fff1b8" opacity=".9"/>`;
   return `<defs>
 <linearGradient id="sky-${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.skyTop}"/><stop offset="1" stop-color="${p.skyBot}"/></linearGradient>
 <filter id="soft-${uid}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.2"/></filter>
 </defs>
-<rect width="300" height="300" fill="url(#sky-${uid})"/>${sun}
-<path d="M0 ${GROUND_Y - 14} Q80 ${GROUND_Y - 30} 150 ${GROUND_Y - 14} T300 ${GROUND_Y - 16} V300 H0z" fill="${p.ground2}"/>
-<path d="M0 ${GROUND_Y} Q90 ${GROUND_Y - 12} 170 ${GROUND_Y} T300 ${GROUND_Y - 4} V300 H0z" fill="${p.ground}"/>`;
+<rect x="-600" y="-600" width="1500" height="600" fill="${p.skyTop}"/><rect x="-600" y="0" width="1500" height="300" fill="url(#sky-${uid})"/>${sun}
+<path d="M-600 ${GROUND_Y - 14} H0 Q80 ${GROUND_Y - 30} 150 ${GROUND_Y - 14} T300 ${GROUND_Y - 16} H900 V900 H-600z" fill="${p.ground2}"/>
+<path d="M-600 ${GROUND_Y} H0 Q90 ${GROUND_Y - 12} 170 ${GROUND_Y} T300 ${GROUND_Y - 4} H900 V900 H-600z" fill="${p.ground}"/>`;
 }
 
 function mainPlant(s, p, uid) {
@@ -109,9 +109,9 @@ function mainPlant(s, p, uid) {
   }
   if (idx >= 4 && idx <= 5) {
     // Season turns: a pond and a small fruit tree appear.
-    out += `<ellipse cx="78" cy="${GROUND_Y + 22}" rx="34" ry="9" fill="${idx === 5 ? '#e8b567' : '#7fb8d4'}" opacity=".9"/>`;
+    out += `<ellipse cx="92" cy="${GROUND_Y + 22}" rx="34" ry="9" fill="${idx === 5 ? '#e8b567' : '#7fb8d4'}" opacity=".9"/>`;
     const ripe = idx === 5 ? '#e8832a' : '#a9c24a';
-    out += `<g><rect x="226" y="${GROUND_Y - 34}" width="6" height="40" fill="#6b4a2c"/><circle cx="229" cy="${GROUND_Y - 44}" r="24" fill="${p.leaf}"/>` +
+    out += `<g transform="translate(-34 0)"><rect x="226" y="${GROUND_Y - 34}" width="6" height="40" fill="#6b4a2c"/><circle cx="229" cy="${GROUND_Y - 44}" r="24" fill="${p.leaf}"/>` +
       [[-10, -50], [8, -40], [-2, -34], [12, -54]].map(([dx, dy]) => `<circle cx="${229 + dx}" cy="${GROUND_Y + dy}" r="3.4" fill="${ripe}"/>`).join('') + '</g>';
   }
   if (idx === 6) {
@@ -119,11 +119,11 @@ function mainPlant(s, p, uid) {
       `<path d="M${cx - 10} ${base + 2} Q${cx - 6} ${base - 60} ${cx - 4} ${base - 100} L${cx + 6} ${base - 100} Q${cx + 8} ${base - 60} ${cx + 12} ${base + 2}z" fill="#6b4a2c"/>` +
       `<g class="sway" style="transform-origin:${cx}px ${base - 90}px"><circle cx="${cx}" cy="${base - 130}" r="52" fill="${p.leaf}"/><circle cx="${cx - 38}" cy="${base - 104}" r="32" fill="#46a244"/><circle cx="${cx + 38}" cy="${base - 104}" r="32" fill="#46a244"/>` +
       [[-22, -142], [18, -150], [30, -112], [-34, -108], [0, -120], [-4, -166]].map(([dx, dy]) => `<circle cx="${cx + dx}" cy="${base + dy}" r="4" fill="#e8532a"/>`).join('') + '</g>' +
-      flower(76, GROUND_Y - 6, 6, '#f6a5c0') + flower(226, GROUND_Y - 4, 6, '#fff3b0');
+      flower(90, GROUND_Y - 6, 6, '#f6a5c0') + flower(200, GROUND_Y - 4, 6, '#fff3b0');
   }
   if (idx === 5) {
     // Golden Hour: fireflies at dusk.
-    out += [[60, 120], [110, 80], [200, 110], [240, 150], [170, 60]].map(([x, y], i) =>
+    out += [[90, 120], [110, 80], [200, 110], [210, 150], [170, 60]].map(([x, y], i) =>
       `<circle class="firefly" style="animation-delay:${i * 0.7}s" cx="${x}" cy="${y}" r="2.6" fill="#fff2a0"/>`).join('');
   }
   return out;
@@ -140,7 +140,8 @@ function sealedHint(nextIdx, uid) {
     5: `<circle cx="258" cy="${GROUND_Y - 60}" r="18" fill="#d9902f" opacity=".3" filter="url(#soft-${uid})"/>`,
     6: `<circle cx="258" cy="${GROUND_Y - 56}" r="30" ${glow}/><rect x="253" y="${GROUND_Y - 30}" width="10" height="36" ${glow}/>`,
   };
-  return `<g class="hint" aria-hidden="true">${shapes[nextIdx] || ''}</g>`;
+  // Shifted into the central band that stays visible on tall phones (viewBox is cropped by `slice`).
+  return `<g class="hint" aria-hidden="true"><g transform="translate(-160 0)">${shapes[nextIdx] || ''}</g></g>`;
 }
 
 function microChanges(presses, s, p) {
@@ -152,8 +153,9 @@ function microChanges(presses, s, p) {
     const r = mulberry32(h);
     const entry = CATALOG[Math.floor(r() * CATALOG.length)];
     // Keep clear of the central plant (x 120..180) and the hint spot (x ~258) where possible.
-    let x = 16 + r() * 268;
-    if (x > 118 && x < 182) x += x < 150 ? -40 : 40;
+    // Same random draw as before, folded into the visible side bands (x 78..118 and 182..222), clear of the plant.
+    const u = r();
+    const x = u < 0.5 ? 78 + u * 2 * 40 : 182 + (u - 0.5) * 2 * 40;
     if (entry.min > s.stageIndex) return;
     const fresh = i === list.length - 1 && s.pressedToday;
     const g = entry.draw(r1(x), r, p);
@@ -174,7 +176,7 @@ export function renderGarden(s, presses, uid = 'g') {
   const filter = dim ? `style="filter:saturate(${Math.round((1 - dim * 0.22) * 100) / 100}) brightness(${Math.round((1 - dim * 0.07) * 100) / 100})"` : '';
   const droop = dim ? `transform="rotate(${dim * 2.5} 150 ${GROUND_Y})"` : '';
   const hint = s.nextStage ? sealedHint(s.stageIndex + 1, uid) : '';
-  return `<svg class="garden${dim ? ' dimmed' : ''}" viewBox="0 0 300 300" role="img" aria-label="Your garden, ${s.stage.name} stage${dim ? ', resting and waiting for you' : ''}" xmlns="http://www.w3.org/2000/svg" ${filter}>` +
+  return `<svg class="garden${dim ? ' dimmed' : ''}" viewBox="0 0 300 300" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Your garden, ${s.stage.name} stage${dim ? ', resting and waiting for you' : ''}" xmlns="http://www.w3.org/2000/svg" ${filter}>` +
     skyAndGround(p, s.stageIndex, uid) + hint +
     `<g ${droop}>${mainPlant(s, p, uid)}</g>` +
     microChanges(presses, s, p) + '</svg>';

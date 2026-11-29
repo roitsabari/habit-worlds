@@ -58,8 +58,8 @@ function orbit(idx, frozen) {
 
 function moon(idx) {
   if (idx < 3) return '';
-  return `<circle cx="238" cy="56" r="26" fill="#fff6d0" opacity=".12"/>` +
-    `<circle cx="238" cy="56" r="15" fill="#f6efd2"/><circle cx="244" cy="52" r="13" fill="#2d3f80" opacity=".28"/>`;
+  return `<circle cx="205" cy="56" r="26" fill="#fff6d0" opacity=".12"/>` +
+    `<circle cx="205" cy="56" r="15" fill="#f6efd2"/><circle cx="211" cy="52" r="13" fill="#2d3f80" opacity=".28"/>`;
 }
 
 function shooting(idx) {
@@ -80,8 +80,8 @@ function comet(idx, uid) {
 function aurora(idx, uid) {
   if (idx === 5) return `<ellipse cx="150" cy="190" rx="120" ry="16" fill="#5fe3b0" opacity=".12" filter="url(#soft-${uid})"/>`;
   if (idx === 6) {
-    return `<g class="aurora"><path d="M0 200 Q70 120 150 170 T300 140 V210 H0z" fill="#4fe0a8" opacity=".28" filter="url(#soft-${uid})"/>` +
-      `<path d="M0 214 Q90 160 170 196 T300 170 V224 H0z" fill="#8a7bff" opacity=".24" filter="url(#soft-${uid})"/></g>`;
+    return `<g class="aurora"><path d="M-300 200 H0 Q70 120 150 170 T300 140 H600 V210 H-300z" fill="#4fe0a8" opacity=".28" filter="url(#soft-${uid})"/>` +
+      `<path d="M-300 214 H0 Q90 160 170 196 T300 170 H600 V224 H-300z" fill="#8a7bff" opacity=".24" filter="url(#soft-${uid})"/></g>`;
   }
   return '';
 }
@@ -104,12 +104,12 @@ function sealedHint(nextIdx, uid) {
   const shapes = {
     1: `<path d="M214 150 L246 132 L268 150" stroke="#dfe6ff" stroke-width="3" fill="none" opacity=".2" filter="url(#soft-${uid})"/>`,
     2: `<ellipse cx="236" cy="156" rx="30" ry="10" fill="none" stroke="#dfe6ff" stroke-width="3" opacity=".2" filter="url(#soft-${uid})"/>`,
-    3: `<circle cx="238" cy="56" r="16" ${glow}/>`,
+    3: `<circle cx="205" cy="56" r="16" ${glow}/>`,
     4: `<ellipse cx="226" cy="150" rx="26" ry="4" ${glow}/>`,
     5: `<ellipse cx="150" cy="186" rx="70" ry="10" fill="#5fe3b0" opacity=".16" filter="url(#soft-${uid})"/>`,
     6: `<ellipse cx="150" cy="104" rx="60" ry="22" ${glow}/>`,
   };
-  return `<g class="hint" aria-hidden="true">${shapes[nextIdx] || ''}</g>`;
+  return `<g class="hint" aria-hidden="true"><g transform="translate(${nextIdx === 3 ? 0 : -45} 0)">${shapes[nextIdx] || ''}</g></g>`;
 }
 
 function clouds(level) {
@@ -145,7 +145,8 @@ function microChanges(presses, s) {
     h = fnv(day, h);
     const r = mulberry32(h);
     const entry = CATALOG[Math.floor(r() * CATALOG.length)];
-    const x = r1(14 + r() * 272);
+    const u = r();
+    const x = r1(78 + u * 144); // folded into the band visible on tall phones
     const y = r1(12 + r() * 190);
     if (entry.min > s.stageIndex) return;
     const fresh = i === list.length - 1 && s.pressedToday;
@@ -166,11 +167,11 @@ export function renderSky(s, presses, uid = 's') {
   const level = s.regressed ? 3 : Math.min(2, s.misses);
   const filter = level ? `style="filter:brightness(${r1((1 - level * 0.06) * 100) / 100})"` : '';
   const hint = s.nextStage ? sealedHint(idx + 1, uid) : '';
-  return `<svg class="sky${level ? ' dimmed' : ''}" viewBox="0 0 300 300" role="img" aria-label="Your night sky, ${WORLDS.sky.stageNames[idx]} stage${level ? ', cloudy and waiting for you' : ''}" xmlns="http://www.w3.org/2000/svg" ${filter}>` +
+  return `<svg class="sky${level ? ' dimmed' : ''}" viewBox="0 0 300 300" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Your night sky, ${WORLDS.sky.stageNames[idx]} stage${level ? ', cloudy and waiting for you' : ''}" xmlns="http://www.w3.org/2000/svg" ${filter}>` +
     `<defs><linearGradient id="sky-${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.top}"/><stop offset="1" stop-color="${p.bot}"/></linearGradient>` +
     `<filter id="soft-${uid}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3"/></filter></defs>` +
-    `<rect width="300" height="300" fill="url(#sky-${uid})"/>` +
+    `<rect x="-600" y="-600" width="1500" height="600" fill="${p.top}"/><rect x="-600" y="0" width="1500" height="300" fill="url(#sky-${uid})"/>` +
     aurora(idx, uid) + galaxy(idx) + hint + stars(idx, level, uid) + orbit(idx, s.regressed) + moon(idx) +
     shooting(idx) + comet(idx, uid) + microChanges(presses, s) + clouds(level) +
-    `<path d="M0 262 Q70 236 140 256 T300 244 V300 H0z" fill="#0f1838"/></svg>`;
+    `<path d="M-600 262 H0 Q70 236 140 256 T300 244 H900 V900 H-600z" fill="#0f1838"/></svg>`;
 }

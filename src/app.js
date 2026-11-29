@@ -1,6 +1,7 @@
-import { derive, press, canPress, milestoneToCelebrate, cleanHabitName, syntheticPresses, msUntilNextBoundary } from './rules.js';
+import { derive, history, press, canPress, milestoneToCelebrate, cleanHabitName, syntheticPresses, msUntilNextBoundary } from './rules.js';
 import { renderGarden } from './garden.js';
 import { renderSky } from './sky.js';
+import { renderProgress, progressSummary, streakCount } from './chart.js';
 import { loadState, saveWorld } from './storage.js';
 import { WORLDS, WORLD_IDS, factForMilestone } from './worlds.js';
 
@@ -20,7 +21,7 @@ for (const id of WORLD_IDS) {
   ui[id] = {
     el, statsOpen: false, returnNote: null, lastKey: '',
     body: q('.world-body'), naming: q('.naming'), name: q('.name'), renameForm: q('.rename-form'), renameInput: q('.rename-input'),
-    flip: q('.flip'), art: q('.art'), stats: q('.stats'), numbers: q('.numbers'), message: q('.message'), press: q('.press'), cue: q('.rest-cue'),
+    flip: q('.flip'), art: q('.art'), stats: q('.stats'), streak: q('.streak-count'), numbers: q('.numbers'), message: q('.message'), press: q('.press'), cue: q('.rest-cue'),
   };
 }
 
@@ -46,7 +47,10 @@ function renderStats(id, s) {
     return;
   }
   const pct = `${Math.round(s.completionRate * 100)}%`;
-  u.stats.innerHTML = `<dl class="stats-list"><div><dt>Current streak</dt><dd>${s.streak}</dd></div><div><dt>Longest streak</dt><dd>${s.longestStreak}</dd></div><div><dt>Completion rate</dt><dd>${pct}</dd></div></dl>`;
+  const hist = history(state.worlds[id].presses, now());
+  const chart = renderProgress(hist);
+  const progress = chart ? `<figure class="progress-wrap"><figcaption>Your progress</figcaption>${chart}<p class="soft chart-note">${progressSummary(hist)}</p></figure>` : '';
+  u.stats.innerHTML = `<div class="stats-body"><dl class="stats-list"><div><dt>Current streak</dt><dd>${s.streak}</dd></div><div><dt>Longest streak</dt><dd>${s.longestStreak}</dd></div><div><dt>Completion rate</dt><dd>${pct}</dd></div></dl>${progress}</div>`;
   u.stats.setAttribute('aria-hidden', 'false');
 }
 
@@ -69,6 +73,10 @@ function renderWorld(id) {
   const s = derive(w.presses, t);
   u.lastKey = `${s.today}|${s.pressedToday}`;
   u.name.textContent = w.habit;
+  const sc = streakCount(s.streak);
+  u.streak.hidden = !sc;
+  u.streak.textContent = sc ? sc.text : '';
+  if (sc) u.streak.setAttribute('aria-label', sc.label);
   u.art.innerHTML = RENDERERS[id](s, w.presses, id);
   u.flip.setAttribute('aria-label', `${cfg.ariaPeek}. Double tap or press Enter to peek at your numbers.`);
   u.message.textContent = (u.returnNote && s.pressedToday) ? u.returnNote : cfg.welcome(s);

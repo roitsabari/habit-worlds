@@ -77,6 +77,39 @@ export function canPress(presses, now) {
   return !presses.includes(gameDay(now));
 }
 
+/** Day-by-day replay from the first Press to `today`. The single source of truth for Streak, misses and Regression. */
+function replay(days, today) {
+  const pressed = new Set(days);
+  const span = diffDays(days[0], today);
+  const rows = [];
+  let streak = 0;
+  let misses = 0;
+  for (let i = 0; i <= span; i++) {
+    const d = addDays(days[0], i);
+    const did = pressed.has(d);
+    if (did) {
+      streak += 1;
+      misses = 0;
+    } else if (d < today) {
+      misses += 1;
+      if (misses % REGRESS_EVERY_MISSES === 0) streak = regressedStreak(streak);
+    }
+    rows.push({ day: d, pressed: did, streak, misses, resting: !did && d < today });
+  }
+  return rows;
+}
+
+/**
+ * Per-day history for the Progress Chart: the most recent `days` game days, from the first Press to today.
+ * Each entry is { day, pressed, streak, resting }; `streak` is the Streak at the end of that day.
+ */
+export function history(presses, now, days = 84) {
+  const today = gameDay(now);
+  const list = [...new Set(presses.filter((d) => d <= today))].sort();
+  if (!list.length) return [];
+  return replay(list, today).slice(-days).map(({ day, pressed, streak, resting }) => ({ day, pressed, streak, resting }));
+}
+
 /** Everything the UI needs, derived only from press history and `now`. */
 export function derive(presses, now) {
   const today = gameDay(now);
@@ -97,20 +130,11 @@ export function derive(presses, now) {
 
   const pressed = new Set(days);
   const span = diffDays(days[0], today);
-  let streak = 0;
+  const rows = replay(days, today);
   let longest = 0;
-  let misses = 0;
-  for (let i = 0; i <= span; i++) {
-    const d = addDays(days[0], i);
-    if (pressed.has(d)) {
-      streak += 1;
-      misses = 0;
-      if (streak > longest) longest = streak;
-    } else if (d < today) {
-      misses += 1;
-      if (misses % REGRESS_EVERY_MISSES === 0) streak = regressedStreak(streak);
-    }
-  }
+  for (const r of rows) if (r.streak > longest) longest = r.streak;
+  const streak = rows[rows.length - 1].streak;
+  const misses = rows[rows.length - 1].misses;
   return finish({
     ...base,
     hasPressed: true,
