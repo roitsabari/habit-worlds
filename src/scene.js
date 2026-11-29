@@ -256,6 +256,13 @@ export function elementsFor(world, streak) {
   return out.sort((a, b) => LAYERS.indexOf(a.layer) - LAYERS.indexOf(b.layer) || a.z - b.z || a.at - b.at);
 }
 
+/** The elements a Press earned when the world day went from `fromDay` (exclusive) to `day` (inclusive): a range, not one day. */
+export function newElementsFor(world, fromDay, day) {
+  const to = dayFor(day);
+  const from = dayFor(fromDay);
+  return (TABLE[world] || []).filter((e) => e.at > from && e.at <= to);
+}
+
 /** The element ids earned on exactly this day. */
 export const idsAt = (world, day) => (TABLE[world] || []).filter((e) => e.at === day).map((e) => e.id);
 
@@ -297,21 +304,32 @@ export const BURST_AT = { garden: [150, 190], sky: [150, 110], creature: [150, 1
  * @param world 'garden' | 'sky'
  * @param draw map of element id to function(ctx) returning SVG markup
  * @param streak the Streak (day N)
- * @param opts { uid, justPressed, milestone }
+ * @param opts { uid, justPressed, milestone, fromDay }
+ *   fromDay is the world day before the Press. When a Press adds several world days at once (a weekly habit),
+ *   only the newest element plays the press animation and the other new ones fade in quietly ("grew-quiet").
+ *   A Milestone crossed in the jump takes priority: its elements play the sequence, the rest fade in quietly.
  */
 export function renderLayers(world, draw, streak, opts = {}) {
   const day = dayFor(streak);
   const uid = opts.uid || world[0];
   const wrap = opts.wrap || {}; // layer -> class of a group that holds that layer's elements, so one rule can move them together
+  const fromDay = opts.fromDay === undefined ? day - 1 : dayFor(opts.fromDay);
+  const gained = day - fromDay;
+  const multi = gained > 1;
+  const ms = MILESTONE_DAYS.includes(opts.milestone) && opts.milestone <= day && opts.milestone > fromDay ? opts.milestone : null;
+  const newest = multi ? Math.max(-1, ...newElementsFor(world, fromDay, day).map((e) => e.at)) : day;
+  const animate = !!opts.justPressed && day > 0 && gained > 0 && (streak <= MAX_DAY || opts.fromDay !== undefined);
   let out = '';
   let open = null;
   const shut = () => { if (open) { out += `</g><!--/${open}-->`; open = null; } };
   for (const el of elementsFor(world, day)) {
     const group = wrap[el.layer] || null;
     if (group !== open) { shut(); if (group) { out += `<g class="${group}">`; open = group; } }
-    const fresh = !!opts.justPressed && el.at === day && streak <= MAX_DAY && day > 0;
-    const play = opts.milestone === day && MILESTONE_DAYS.includes(day) && el.at === day;
-    const cls = `el e-${el.id}${el.plant ? ' plant' : ''}${fresh ? ` fresh fresh-${el.kind}` : ''}${play ? ' ms-play' : ''}`;
+    const isNew = el.at > fromDay && el.at <= day;
+    const play = ms !== null && el.at === ms;
+    const fresh = animate && isNew && (multi ? ms === null && el.at === newest : true);
+    const quiet = multi && animate && isNew && !fresh && !play;
+    const cls = `el e-${el.id}${el.plant ? ' plant' : ''}${fresh ? ` fresh fresh-${el.kind}` : ''}${play ? ' ms-play' : ''}${quiet ? ' grew-quiet' : ''}`;
     const body = draw[el.id]({ rng: rngFor(world, el.at, el.id), at: el.at, uid, day });
     out += `<g class="${cls}" data-el="${el.id}" data-at="${el.at}">${body}</g>`;
   }
@@ -327,9 +345,9 @@ export function renderLayers(world, draw, streak, opts = {}) {
       out += `<g class="el e-extra" data-el="extra"><circle cx="${x}" cy="${y}" r="${r1(1.2 + rng())}" fill="${world === 'sky' ? '#fff' : '#f9c9dc'}" opacity=".85"/></g>`;
     }
   }
-  if (opts.milestone && MILESTONE_DAYS.includes(opts.milestone) && opts.milestone === day) {
+  if (ms !== null) {
     const [cx, cy] = BURST_AT[world];
-    out += burst(world, day, cx, cy);
+    out += burst(world, ms, cx, cy);
   }
   return out;
 }

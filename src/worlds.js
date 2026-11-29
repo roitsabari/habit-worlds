@@ -3,6 +3,13 @@ import { STAGES } from './rules.js';
 
 export const WORLD_IDS = ['garden', 'sky', 'creature'];
 
+// When the Button returns for a habit that is not once a day. Warm and plain, in every world.
+const FREQ_CUE = {
+  tomorrow: 'Back tomorrow.',
+  week: 'Back next week.',
+  days: (n) => `Back in ${n} ${n === 1 ? 'day' : 'days'}.`,
+};
+
 export const WORLDS = {
   garden: {
     id: 'garden',
@@ -28,6 +35,7 @@ export const WORLDS = {
       ? 'Welcome back. Your garden is glowing again and will grow from here.'
       : 'Welcome back. Your garden is bright again.'),
     restCue: { soon: 'Back very soon.', hours: 'Back in a few hours.', night: 'Back with the next sunrise.' },
+    freqCue: FREQ_CUE,
   },
   sky: {
     id: 'sky',
@@ -66,6 +74,7 @@ export const WORLDS = {
       ? 'Welcome back. The clouds are parting and the stars are shining again.'
       : 'Welcome back. The sky is clear again.'),
     restCue: { soon: 'Back very soon.', hours: 'Back in a few hours.', night: 'Back with the next sunrise.' },
+    freqCue: FREQ_CUE,
   },
   creature: {
     id: 'creature',
@@ -96,6 +105,7 @@ export const WORLDS = {
       ? 'Welcome back. Your creature is awake, happy and ready to grow again.'
       : 'Welcome back. Your creature woke up happy to see you.'),
     restCue: { soon: 'Back very soon.', hours: 'Back in a few hours.', night: 'Back with the next sunrise.' },
+    freqCue: FREQ_CUE,
   },
 };
 

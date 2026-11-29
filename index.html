@@ -52,6 +52,7 @@
             </div>
           </div>
           <button class="numbers" type="button" aria-pressed="false">Numbers</button>
+          <button class="gear" type="button" aria-label="Habit settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zM19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 3h-4l-.4 3A7.6 7.6 0 0 0 7 7.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 3h4l.4-3a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg></button>
           <div class="dock">
             <p class="message" aria-live="polite"></p>
             <button class="primary press" type="button"></button>
@@ -82,6 +83,7 @@
             </div>
           </div>
           <button class="numbers" type="button" aria-pressed="false">Numbers</button>
+          <button class="gear" type="button" aria-label="Habit settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zM19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 3h-4l-.4 3A7.6 7.6 0 0 0 7 7.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 3h4l.4-3a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg></button>
           <div class="dock">
             <p class="message" aria-live="polite"></p>
             <button class="primary press" type="button"></button>
@@ -112,6 +114,7 @@
             </div>
           </div>
           <button class="numbers" type="button" aria-pressed="false">Numbers</button>
+          <button class="gear" type="button" aria-label="Habit settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zM19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 3h-4l-.4 3A7.6 7.6 0 0 0 7 7.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 3h4l.4-3a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg></button>
           <div class="dock">
             <p class="message" aria-live="polite"></p>
             <button class="primary press" type="button"></button>
@@ -124,6 +127,34 @@
       <button type="button" role="tab" class="dot" data-dot="garden" aria-label="Garden"></button>
       <button type="button" role="tab" class="dot" data-dot="sky" aria-label="Night Sky"></button>
       <button type="button" role="tab" class="dot" data-dot="creature" aria-label="Creature"></button>
+    </div>
+    <div id="sheet" class="sheet-backdrop" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1">
+        <h2 id="sheet-title">Habit settings</h2>
+        <form id="sheet-form" autocomplete="off" novalidate>
+          <label for="sheet-name">Habit name</label>
+          <input id="sheet-name" maxlength="40">
+          <p id="sheet-name-error" class="error" role="alert" hidden>Give your habit a name.</p>
+          <fieldset class="seg" id="sheet-kind">
+            <legend>How often</legend>
+            <label><input type="radio" name="kind" value="day"><span>Daily</span></label>
+            <label><input type="radio" name="kind" value="week"><span>Weekly</span></label>
+            <label><input type="radio" name="kind" value="days"><span>Every N days</span></label>
+          </fieldset>
+          <div class="stepper" role="group" aria-label="Count">
+            <button type="button" id="sheet-minus" aria-label="Fewer">&minus;</button>
+            <output id="sheet-count" aria-live="polite">1</output>
+            <button type="button" id="sheet-plus" aria-label="More">+</button>
+            <span id="sheet-count-word" class="soft"></span>
+          </div>
+          <p id="sheet-start" class="soft sheet-start" aria-live="polite"></p>
+          <p id="sheet-pending" class="soft sheet-start" hidden></p>
+          <div class="sheet-actions">
+            <button type="button" id="sheet-close" class="ghost">Close</button>
+            <button type="submit" class="primary" id="sheet-save">Save</button>
+          </div>
+        </form>
+      </div>
     </div>
     <p id="save-note" class="soft" role="status" hidden>Your progress could not be saved in this browser.</p>
     <div id="milestone" class="milestone-overlay" hidden aria-live="polite"></div>

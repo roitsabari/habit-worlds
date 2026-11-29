@@ -52,6 +52,9 @@ header { position: absolute; z-index: 4; top: max(10px, env(safe-area-inset-top)
 .pc-on { fill: var(--chart-on); }
 .pc-rest { fill: var(--chart-rest); }
 .pc-open { fill: none; stroke: var(--chart-on); stroke-width: 1.5; stroke-dasharray: 2 2; }
+.pc-partial { fill: none; stroke: var(--chart-on); stroke-width: 1.5; }
+.pc-half { fill: var(--chart-on); }
+.pc-free { fill: none; stroke: var(--chart-rest); stroke-width: 1.2; }
 .pc-line { stroke: var(--chart-on); }
 .pc-dot { fill: var(--chart-on); }
 .pc-base { stroke: var(--chart-rest); }
@@ -177,6 +180,8 @@ header { position: absolute; z-index: 4; top: max(10px, env(safe-area-inset-top)
 .fresh-light { transform-box: fill-box; transform-origin: 50% 50%; animation: lightUp 1.5s ease-out backwards; }
 @keyframes lightUp { from { transform: scale(2); opacity: 0; } 35% { transform: scale(1.4); opacity: 1; } }
 .fresh-fade { animation: fadeIn 1.6s ease-out backwards; }
+/* A Press that adds several world days at once: only the newest element plays its entrance, the rest fade in quietly. */
+.grew-quiet { animation: fadeIn 1.6s ease-out backwards; }
 
 /* Milestone sequence in the scene, on top of the overlay text. */
 .ms-play { transform-box: fill-box; transform-origin: 50% 70%; animation: msPlay 2.6s ease-out backwards; }
@@ -201,7 +206,7 @@ header { position: absolute; z-index: 4; top: max(10px, env(safe-area-inset-top)
 
 @media (prefers-reduced-motion: reduce) {
   /* Every visual change stays; only motion goes. Elements rest in their final, visible state. */
-  .art *, .milestone-overlay, .milestone-overlay span { animation: none !important; }
+  .art *, .milestone-overlay, .milestone-overlay span, .sheet, .sheet-backdrop { animation: none !important; }
   .plant, .decay, .decay-clouds, .face.back, .flip.flipped .face.back, .crw, .sleep, .moonlight, .sleep-blanket, .lids, .creature .el { transition: none; }
   .worlds { scroll-behavior: auto; }
   .shoot, .meteor { opacity: 0; }
@@ -238,3 +243,39 @@ header { position: absolute; z-index: 4; top: max(10px, env(safe-area-inset-top)
 .milestone-overlay[data-world=creature] { background: radial-gradient(circle at center, rgba(255,190,110,.5), rgba(40,20,40,.5)); }
 .milestone-overlay strong { display: block; }
 .milestone-overlay small { display: block; margin-top: 14px; font-size: 1rem; font-weight: 400; line-height: 1.4; max-width: 28em; margin-inline: auto; }
+
+/* Streak unit label for a habit that is not once a day. */
+.streak-count small { font-size: .62rem; font-weight: 500; margin-inline-start: 3px; letter-spacing: .02em; }
+
+/* Settings gear: quiet, top-end, below the Numbers button. */
+.gear { position: absolute; z-index: 4; top: calc(max(10px, env(safe-area-inset-top)) + 52px); inset-inline-end: max(12px, env(safe-area-inset-right)); width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 999px; border: 1px solid transparent; color: var(--soft); background: color-mix(in srgb, var(--card) 55%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.gear:hover { color: var(--ink); }
+.gear:focus-visible, .sheet button:focus-visible, .sheet input:focus-visible, .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Settings sheet: one bottom sheet, themed by the world that opened it. */
+.sheet-backdrop { --bg: #f6f3ea; --ink: #2c3a2e; --soft: #6b7a6c; --card: #fffdf6; --accent: #4f9a4a; --accent-ink: #fff; position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; justify-content: center; background: rgba(10, 14, 12, .5); animation: fadeIn .2s ease-out; }
+@media (prefers-color-scheme: dark) {
+  .sheet-backdrop { --bg: #1a211b; --ink: #e8efe4; --soft: #9aab9b; --card: #232d25; --accent: #5fb35a; --accent-ink: #10200f; }
+}
+.sheet-backdrop[data-world=sky] { --bg: #0f1838; --ink: #eef0ff; --soft: #b9c4ff; --card: #1c2552; --accent: #5b6bd6; --accent-ink: #fff; }
+.sheet-backdrop[data-world=creature] { --bg: #3b2a42; --ink: #fbeedd; --soft: #dcc8e0; --card: #4a3550; --accent: #b8601c; --accent-ink: #fff; }
+.sheet { width: 100%; max-width: 480px; max-height: 92dvh; overflow-y: auto; background: var(--card); color: var(--ink); border-radius: 24px 24px 0 0; padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right)); box-shadow: 0 -8px 32px rgba(0,0,0,.3); animation: sheetUp .28s ease-out; outline: none; }
+@keyframes sheetUp { from { transform: translateY(40px); opacity: 0; } }
+.sheet h2 { margin: 0; font-size: 1.25rem; }
+.sheet form { margin-top: 12px; gap: 8px; }
+.sheet input[type=text], .sheet input:not([type]) { background: var(--bg); border-color: var(--soft); }
+.seg { display: flex; gap: 6px; border: 0; padding: 0; margin: 8px 0 0; }
+.seg legend { color: var(--soft); padding: 0; margin-bottom: 6px; }
+.seg label { flex: 1; position: relative; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 44px; padding: 6px 8px; border-radius: 12px; border: 1px solid var(--soft); color: var(--ink); font-size: .92rem; cursor: pointer; }
+.seg input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.stepper { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.stepper button { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--soft); background: var(--bg); color: var(--ink); font-size: 1.3rem; line-height: 1; padding: 0; }
+.stepper button:disabled { opacity: .4; cursor: default; }
+.stepper output { min-width: 2ch; text-align: center; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stepper .soft { margin: 0; text-align: start; }
+.sheet-start { text-align: start; margin: 6px 0 0; min-height: 1.4em; }
+.sheet-actions { display: flex; gap: 10px; margin-top: 10px; }
+.sheet-actions button { flex: 1; min-height: 52px; }
+.ghost { background: none; border: 1px solid var(--soft); color: var(--ink); border-radius: 999px; padding: 12px 20px; font-weight: 600; }
