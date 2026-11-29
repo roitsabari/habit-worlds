@@ -170,6 +170,9 @@ function microChanges(presses, s, p) {
  * @param presses press history (game days)
  * @param uid unique suffix for SVG ids, so two renders can coexist
  */
+/** Top-of-sky color for a derived state, used to tint the browser chrome. */
+export const gardenTopColor = (s) => PALETTES[s.stageIndex].skyTop;
+
 export function renderGarden(s, presses, uid = 'g') {
   const p = PALETTES[s.stageIndex];
   const dim = s.regressed ? 3 : Math.min(2, s.misses);

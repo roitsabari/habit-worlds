@@ -1,6 +1,6 @@
 import { derive, history, press, canPress, milestoneToCelebrate, cleanHabitName, syntheticPresses, msUntilNextBoundary } from './rules.js';
-import { renderGarden } from './garden.js';
-import { renderSky } from './sky.js';
+import { renderGarden, gardenTopColor } from './garden.js';
+import { renderSky, skyTopColor } from './sky.js';
 import { renderProgress, progressSummary, streakCount } from './chart.js';
 import { loadState, saveWorld } from './storage.js';
 import { WORLDS, WORLD_IDS, factForMilestone } from './worlds.js';
@@ -86,6 +86,16 @@ function renderWorld(id) {
   u.cue.textContent = available ? '' : restCue(id);
   u.numbers.setAttribute('aria-pressed', String(u.statsOpen));
   renderStats(id, s);
+}
+
+const TOP_COLORS = { garden: gardenTopColor, sky: skyTopColor };
+const DEFAULT_TOP = { garden: '#cfe9f1', sky: '#16245a' };
+
+// Browser chrome (status bar) takes the active world's sky color.
+function renderThemeColor() {
+  const w = state.worlds[active];
+  const color = w ? TOP_COLORS[active](derive(w.presses, now())) : DEFAULT_TOP[active];
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', color);
 }
 
 function renderDevInfo() {
@@ -212,6 +222,7 @@ function startWorld(id, habit) {
 
 // Which world is showing: the slide that is more than halfway into view.
 function renderDots() {
+  renderThemeColor();
   document.querySelectorAll('.dot').forEach((d) => {
     const on = d.dataset.dot === active;
     d.classList.toggle('active', on);

@@ -58,11 +58,10 @@ header { position: absolute; z-index: 4; top: max(10px, env(safe-area-inset-top)
 .pc-legend text { fill: var(--soft); }
 [data-today] { stroke: var(--ink); stroke-width: 1.5; }
 
-.dock { position: absolute; z-index: 3; inset-inline: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; padding: 56px 16px max(14px, env(safe-area-inset-bottom));
-  background: linear-gradient(to top, color-mix(in srgb, var(--bg) 92%, transparent) 55%, transparent); pointer-events: none; }
+.dock { position: absolute; z-index: 3; inset-inline: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; padding: 56px 16px max(14px, env(safe-area-inset-bottom)); pointer-events: none; }
 .dock > * { pointer-events: auto; width: 100%; max-width: 480px; }
 .message { min-height: 2.6em; text-align: center; margin: 0 0 8px; color: var(--ink); text-shadow: 0 0 10px var(--bg); }
-.press { width: 100%; }
+.press { width: 100%; border: 2px solid rgba(255,255,255,.92); box-shadow: 0 6px 18px rgba(0,0,0,.32), 0 1px 3px rgba(0,0,0,.25); }
 .rest-cue { min-height: 1.4em; margin: 6px 0 0; }
 
 .sway { animation: sway 5s ease-in-out infinite alternate; }
