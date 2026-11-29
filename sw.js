@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump CACHE when shipping new files.
-const CACHE = 'habit-worlds-v6';
+const CACHE = 'habit-worlds-v7';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'src/app.js', 'src/rules.js', 'src/storage.js', 'src/garden.js', 'src/sky.js', 'src/worlds.js', 'src/chart.js',
