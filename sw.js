@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump CACHE when shipping new files.
-const CACHE = 'habit-worlds-v2';
+const CACHE = 'habit-worlds-v3';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'src/app.js', 'src/rules.js', 'src/storage.js', 'src/garden.js', 'src/sky.js', 'src/worlds.js',
@@ -19,10 +19,12 @@ self.addEventListener('activate', (e) => {
 });
 
 // Network first so updates show up, cache as the offline fallback.
+// `no-cache` makes the browser revalidate instead of reusing its HTTP cache (the host allows 10 minutes),
+// so the page and its scripts always come from the same deploy.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
