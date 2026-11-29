@@ -1,7 +1,7 @@
 // World configuration: data only. Rules live in rules.js and are shared by every world.
 import { STAGES } from './rules.js';
 
-export const WORLD_IDS = ['garden', 'sky'];
+export const WORLD_IDS = ['garden', 'sky', 'creature'];
 
 export const WORLDS = {
   garden: {
@@ -65,6 +65,36 @@ export const WORLDS = {
     returnNote: (regressed) => (regressed
       ? 'Welcome back. The clouds are parting and the stars are shining again.'
       : 'Welcome back. The sky is clear again.'),
+    restCue: { soon: 'Back very soon.', hours: 'Back in a few hours.', night: 'Back with the next sunrise.' },
+  },
+  creature: {
+    id: 'creature',
+    label: 'Creature',
+    stageNames: ['Egg', 'Hatchling', 'Juvenile', 'Adult', 'Winged', 'Elder Marks', 'Elder'],
+    facts: null,
+    overlayMs: 3200,
+    ariaPeek: 'Your creature',
+    naming: {
+      title: 'Meet your creature',
+      prompt: 'What will you care for together?',
+      button: 'Warm the egg',
+      error: 'Give your habit a name to warm the egg.',
+    },
+    milestoneText: (name) => `Your creature reached ${name}`,
+    welcome(s) {
+      if (s.pressedToday) {
+        return s.nextStage
+          ? 'Something is stirring in the nook. Come back to see what your creature does next.'
+          : 'Your elder is content. It brings a small gift each morning.';
+      }
+      if (s.regressed) return 'Welcome back. Your creature kept your place and is ready to play again.';
+      if (s.dimmed) return 'Welcome back. Your creature is having a cozy nap, one press will wake it.';
+      if (!s.hasPressed) return 'The egg is waiting. Warm the first day.';
+      return s.nextStage ? 'Something new is waiting in the nook. Ready when you are.' : 'Your elder is waiting for you.';
+    },
+    returnNote: (regressed) => (regressed
+      ? 'Welcome back. Your creature is awake, happy and ready to grow again.'
+      : 'Welcome back. Your creature woke up happy to see you.'),
     restCue: { soon: 'Back very soon.', hours: 'Back in a few hours.', night: 'Back with the next sunrise.' },
   },
 };

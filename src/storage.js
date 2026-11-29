@@ -1,5 +1,6 @@
 // Browser-local persistence. Corrupt or missing data never throws.
-// v2 shape: { worlds: { garden, sky }, devOffsetDays }, each world { habit, presses, seenMilestones } or null.
+// v2 shape: { worlds: { garden, sky, creature }, devOffsetDays }, each world { habit, presses, seenMilestones } or null.
+// A store saved before a world existed has no key for it and loads that world as not started.
 // v1 (a single habit) is imported on load and its key is never written or deleted.
 import { WORLD_IDS } from './worlds.js';
 

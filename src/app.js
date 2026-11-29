@@ -1,6 +1,7 @@
 import { derive, history, press, canPress, milestoneToCelebrate, cleanHabitName, syntheticPresses, msUntilNextBoundary } from './rules.js';
 import { renderGarden, gardenTopColor } from './garden.js';
 import { renderSky, skyTopColor } from './sky.js';
+import { renderCreature, creatureTopColor } from './creature.js';
 import { renderProgress, progressSummary, streakCount } from './chart.js';
 import { loadState, saveWorld } from './storage.js';
 import { WORLDS, WORLD_IDS, factForMilestone } from './worlds.js';
@@ -9,7 +10,7 @@ import { decayFor, dayFor, MILESTONE_DAYS, MAX_DAY } from './scene.js';
 const DEV = new URLSearchParams(location.search).get('dev') === '1';
 const DAY_MS = 86400000;
 const $ = (id) => document.getElementById(id);
-const RENDERERS = { garden: renderGarden, sky: renderSky };
+const RENDERERS = { garden: renderGarden, sky: renderSky, creature: renderCreature };
 
 const state = loadState();
 if (!DEV) state.devOffsetDays = 0; // a dev clock offset never leaks into a normal session
@@ -104,11 +105,20 @@ function relaxDecay(u, s) {
     if (overlay) overlay.style.opacity = t.opacity;
     const clouds = svg.querySelector('.decay-clouds');
     if (clouds) clouds.style.opacity = t.clouds;
+    // The Creature wakes: the sleepy classes drop (CSS fades the pose out and the creature in) and it stretches and hops.
+    if (!svg.classList.contains('creature')) return;
+    svg.classList.remove('rest-1', 'rest-2', 'rest-3', 'sleepy');
+    svg.classList.add('woke');
+    const crw = svg.querySelector('.crw');
+    const done = () => svg.classList.remove('woke');
+    if (crw) crw.addEventListener('animationend', done, { once: true });
+    setTimeout(done, 1800); // fallback, harmless if the svg was replaced
+
   }));
 }
 
-const TOP_COLORS = { garden: gardenTopColor, sky: skyTopColor };
-const DEFAULT_TOP = { garden: '#8fb4d4', sky: '#0f1838' };
+const TOP_COLORS = { garden: gardenTopColor, sky: skyTopColor, creature: creatureTopColor };
+const DEFAULT_TOP = { garden: '#8fb4d4', sky: '#0f1838', creature: '#34253a' };
 
 // Browser chrome (status bar) takes the active world's sky color.
 function renderThemeColor() {
