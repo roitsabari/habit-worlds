@@ -1,185 +1,258 @@
 import { derive, press, canPress, milestoneToCelebrate, cleanHabitName, syntheticPresses, msUntilNextBoundary } from './rules.js';
 import { renderGarden } from './garden.js';
-import { load, save, STORAGE_KEY } from './storage.js';
+import { renderSky } from './sky.js';
+import { loadState, saveWorld } from './storage.js';
+import { WORLDS, WORLD_IDS, factForMilestone } from './worlds.js';
 
 const DEV = new URLSearchParams(location.search).get('dev') === '1';
 const DAY_MS = 86400000;
 const $ = (id) => document.getElementById(id);
+const RENDERERS = { garden: renderGarden, sky: renderSky };
 
-let state = load();
-if (state && !DEV) state.devOffsetDays = 0; // a dev clock offset never leaks into a normal session
-let returnNote = null; // message set by an action this session
-let statsOpen = false;
+const state = loadState();
+if (!DEV) state.devOffsetDays = 0; // a dev clock offset never leaks into a normal session
+let active = 'garden';
 let milestoneTimer = null;
-let lastKey = '';
+const ui = {};
+for (const id of WORLD_IDS) {
+  const el = document.querySelector(`.slide[data-world="${id}"]`);
+  const q = (sel) => el.querySelector(sel);
+  ui[id] = {
+    el, statsOpen: false, returnNote: null, lastKey: '',
+    body: q('.world-body'), naming: q('.naming'), name: q('.name'), renameForm: q('.rename-form'), renameInput: q('.rename-input'),
+    flip: q('.flip'), art: q('.art'), stats: q('.stats'), numbers: q('.numbers'), message: q('.message'), press: q('.press'), cue: q('.rest-cue'),
+  };
+}
 
-const now = () => new Date(Date.now() + (DEV && state ? state.devOffsetDays : 0) * DAY_MS);
-const persist = () => {
-  const ok = save(state);
-  const el = $('save-note');
-  if (el) el.hidden = ok;
+const now = () => new Date(Date.now() + (DEV ? state.devOffsetDays : 0) * DAY_MS);
+const persist = (id) => {
+  const ok = saveWorld(state, id);
+  $('save-note').hidden = ok;
 };
 
-function startFresh(habit) {
-  state = { habit, presses: [], seenMilestones: [], devOffsetDays: 0 };
-  persist();
-  render();
-}
-
-function restCue() {
+function restCue(id) {
   const hours = msUntilNextBoundary(now()) / 3600000;
-  if (hours < 1) return 'Back very soon.';
-  if (hours < 6) return 'Back in a few hours.';
-  return 'Back with the next sunrise.';
+  const c = WORLDS[id].restCue;
+  if (hours < 1) return c.soon;
+  if (hours < 6) return c.hours;
+  return c.night;
 }
 
-function welcomeMessage(s) {
-  if (s.pressedToday) {
-    return s.nextStage
-      ? 'Something is stirring in the garden. Come back to see what grows next.'
-      : 'Your tree stands tall. It keeps growing, a little each day.';
-  }
-  if (s.regressed) return 'Welcome back. Your garden kept your place and is ready to bloom again.';
-  if (s.dimmed) return 'Welcome back. Your garden has been resting, one press will brighten it.';
-  if (!s.hasPressed) return 'Your seed is waiting. Plant the first day.';
-  return s.nextStage ? 'Something is waiting to grow. Ready when you are.' : 'Your tree is waiting for you.';
-}
-
-function renderStats(s) {
-  const el = $('stats');
-  if (!statsOpen) {
-    el.replaceChildren();
-    el.setAttribute('aria-hidden', 'true');
+function renderStats(id, s) {
+  const u = ui[id];
+  if (!u.statsOpen) {
+    u.stats.replaceChildren();
+    u.stats.setAttribute('aria-hidden', 'true');
     return;
   }
   const pct = `${Math.round(s.completionRate * 100)}%`;
-  el.innerHTML = `<dl class="stats"><div><dt>Current streak</dt><dd>${s.streak}</dd></div><div><dt>Longest streak</dt><dd>${s.longestStreak}</dd></div><div><dt>Completion rate</dt><dd>${pct}</dd></div></dl>`;
-  el.setAttribute('aria-hidden', 'false');
+  u.stats.innerHTML = `<dl class="stats-list"><div><dt>Current streak</dt><dd>${s.streak}</dd></div><div><dt>Longest streak</dt><dd>${s.longestStreak}</dd></div><div><dt>Completion rate</dt><dd>${pct}</dd></div></dl>`;
+  u.stats.setAttribute('aria-hidden', 'false');
 }
 
-function render() {
-  $('onboarding').hidden = !!state;
-  $('home').hidden = !state;
-  $('dev').hidden = !DEV;
-  if (!state) {
-    $('habit-input').focus();
+function renderWorld(id) {
+  const u = ui[id];
+  const w = state.worlds[id];
+  const cfg = WORLDS[id];
+  u.naming.hidden = !!w || !cfg.naming;
+  u.body.hidden = !w;
+  u.name.hidden = !w || !u.renameForm.hidden;
+  if (!w) {
+    if (cfg.naming) {
+      u.el.querySelector('.naming-title').textContent = cfg.naming.title;
+      u.el.querySelector('.naming-prompt').textContent = cfg.naming.prompt;
+      u.el.querySelector('.naming-go').textContent = cfg.naming.button;
+    }
     return;
   }
   const t = now();
-  const s = derive(state.presses, t);
-  lastKey = `${s.today}|${s.pressedToday}`;
-  $('habit-name').textContent = state.habit;
-  $('garden').innerHTML = renderGarden(s, state.presses);
-  $('message').textContent = (returnNote && s.pressedToday) ? returnNote : welcomeMessage(s);
-  const btn = $('press');
-  const available = canPress(state.presses, t);
-  btn.textContent = available ? 'I did it today' : 'Resting';
-  btn.setAttribute('aria-disabled', String(!available));
-  $('rest-cue').textContent = available ? '' : restCue();
-  renderStats(s);
-  if (DEV) {
-    $('dev-info').textContent = `${s.today} | streak ${s.streak} | ${s.stage.name} | misses ${s.misses}`;
-  }
+  const s = derive(w.presses, t);
+  u.lastKey = `${s.today}|${s.pressedToday}`;
+  u.name.textContent = w.habit;
+  u.art.innerHTML = RENDERERS[id](s, w.presses, id);
+  u.flip.setAttribute('aria-label', `${cfg.ariaPeek}. Double tap or press Enter to peek at your numbers.`);
+  u.message.textContent = (u.returnNote && s.pressedToday) ? u.returnNote : cfg.welcome(s);
+  const available = canPress(w.presses, t);
+  u.press.textContent = available ? 'I did it today' : 'Resting';
+  u.press.setAttribute('aria-disabled', String(!available));
+  u.cue.textContent = available ? '' : restCue(id);
+  u.numbers.setAttribute('aria-pressed', String(u.statsOpen));
+  renderStats(id, s);
 }
 
-function showMilestone(stageName) {
+function renderDevInfo() {
+  if (!DEV) return;
+  $('dev-world').textContent = WORLDS[active].label;
+  const w = state.worlds[active];
+  if (!w) { $('dev-info').textContent = `${active}: not started`; return; }
+  const s = derive(w.presses, now());
+  $('dev-info').textContent = `${s.today} | streak ${s.streak} | ${WORLDS[active].stageNames[s.stageIndex]} | misses ${s.misses}`;
+}
+
+function render() {
+  const started = !!state.worlds.garden;
+  $('onboarding').hidden = started;
+  $('home').hidden = !started;
+  $('dev').hidden = !DEV;
+  if (!started) {
+    $('habit-input').focus();
+    return;
+  }
+  for (const id of WORLD_IDS) renderWorld(id);
+  renderDots();
+  renderDevInfo();
+}
+
+function showMilestone(id, stageName, fact) {
   const box = $('milestone');
+  const cfg = WORLDS[id];
   clearTimeout(milestoneTimer);
   box.classList.remove('out');
-  box.innerHTML = `<span>Your garden reached ${stageName}</span>`;
+  box.dataset.world = id;
+  box.replaceChildren();
+  const span = document.createElement('span');
+  const title = document.createElement('strong');
+  title.textContent = cfg.milestoneText(stageName);
+  span.append(title);
+  if (fact) {
+    const p = document.createElement('small');
+    p.textContent = fact;
+    span.append(p);
+  }
+  box.append(span);
   box.hidden = false;
   milestoneTimer = setTimeout(() => {
     box.classList.add('out');
     milestoneTimer = setTimeout(() => { box.hidden = true; box.classList.remove('out'); }, 800);
-  }, 2400);
+  }, cfg.overlayMs);
 }
 
-function onPress() {
-  if (!state) return;
+function onPress(id) {
+  const w = state.worlds[id];
+  if (!w) return;
   const t = now();
-  if (!canPress(state.presses, t)) return;
-  const before = derive(state.presses, t);
-  state.presses = press(state.presses, t);
-  const after = derive(state.presses, t);
-  returnNote = before.dimmed
-    ? (before.regressed
-      ? 'Welcome back. Your garden is glowing again and will grow from here.'
-      : 'Welcome back. Your garden is bright again.')
-    : null;
-  const m = milestoneToCelebrate(before, after, state.seenMilestones);
+  if (!canPress(w.presses, t)) return;
+  const before = derive(w.presses, t);
+  w.presses = press(w.presses, t);
+  const after = derive(w.presses, t);
+  ui[id].returnNote = before.dimmed ? WORLDS[id].returnNote(before.regressed) : null;
+  const m = milestoneToCelebrate(before, after, w.seenMilestones);
   if (m !== null) {
-    state.seenMilestones.push(m);
-    showMilestone(after.stage.name);
+    w.seenMilestones.push(m);
+    showMilestone(id, WORLDS[id].stageNames[after.stageIndex], factForMilestone(id, m));
   }
-  persist();
+  persist(id);
   render();
 }
 
-function setStats(open) {
-  if (!state) return;
-  statsOpen = open;
-  $('flip').classList.toggle('flipped', open);
+function setStats(id, open) {
+  const u = ui[id];
+  const w = state.worlds[id];
+  if (!w) return;
+  u.statsOpen = open;
+  u.flip.classList.toggle('flipped', open);
+  u.numbers.setAttribute('aria-pressed', String(open));
   if (open) {
-    renderStats(derive(state.presses, now()));
+    renderStats(id, derive(w.presses, now()));
   } else {
-    setTimeout(() => { if (state && !statsOpen) renderStats(derive(state.presses, now())); }, 650);
-    $('stats').setAttribute('aria-hidden', 'true');
+    setTimeout(() => { if (state.worlds[id] && !u.statsOpen) renderStats(id, derive(state.worlds[id].presses, now())); }, 650);
+    u.stats.setAttribute('aria-hidden', 'true');
   }
 }
 
-function wireGesture() {
-  const flip = $('flip');
-  let x0 = null;
-  flip.addEventListener('pointerdown', (e) => { x0 = e.clientX; });
-  flip.addEventListener('pointerup', (e) => {
-    if (x0 !== null && Math.abs(e.clientX - x0) > 50) setStats(!statsOpen);
-    x0 = null;
+function wireSlide(id) {
+  const u = ui[id];
+  u.press.addEventListener('click', () => onPress(id));
+  u.numbers.addEventListener('click', () => setStats(id, !u.statsOpen));
+  u.flip.addEventListener('dblclick', () => setStats(id, !u.statsOpen));
+  u.flip.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStats(id, !u.statsOpen); }
   });
-  flip.addEventListener('pointercancel', () => { x0 = null; });
-  flip.addEventListener('dblclick', () => setStats(!statsOpen));
-  flip.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStats(!statsOpen); }
+  u.name.addEventListener('click', () => {
+    u.renameInput.value = state.worlds[id].habit;
+    u.name.hidden = true;
+    u.renameForm.hidden = false;
+    u.renameInput.focus();
+    u.renameInput.select();
+  });
+  const finish = (commit) => {
+    const v = cleanHabitName(u.renameInput.value);
+    if (commit && v) { state.worlds[id].habit = v; persist(id); }
+    u.renameForm.hidden = true;
+    u.name.hidden = false;
+    render();
+  };
+  u.renameForm.addEventListener('submit', (e) => { e.preventDefault(); finish(true); });
+  u.renameInput.addEventListener('blur', () => { if (!u.renameForm.hidden) finish(true); });
+  u.renameInput.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(false); });
+  u.naming.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = cleanHabitName(u.el.querySelector('.naming-input').value);
+    const err = u.el.querySelector('.naming-error');
+    err.textContent = WORLDS[id].naming ? WORLDS[id].naming.error : '';
+    err.hidden = !!name;
+    if (name) startWorld(id, name);
   });
 }
 
-function wireRename() {
-  const nameBtn = $('habit-name');
-  const form = $('rename-form');
-  const input = $('rename-input');
-  nameBtn.addEventListener('click', () => {
-    input.value = state.habit;
-    nameBtn.hidden = true;
-    form.hidden = false;
-    input.focus();
-    input.select();
+function startWorld(id, habit) {
+  state.worlds[id] = { habit, presses: [], seenMilestones: [] };
+  ui[id].returnNote = null;
+  persist(id);
+  render();
+}
+
+// Which world is showing: the slide that is more than halfway into view.
+function renderDots() {
+  document.querySelectorAll('.dot').forEach((d) => {
+    const on = d.dataset.dot === active;
+    d.classList.toggle('active', on);
+    d.setAttribute('aria-selected', String(on));
   });
-  const finish = (commit) => {
-    const v = cleanHabitName(input.value);
-    if (commit && v) { state.habit = v; persist(); }
-    form.hidden = true;
-    nameBtn.hidden = false;
-    render();
-  };
-  form.addEventListener('submit', (e) => { e.preventDefault(); finish(true); });
-  input.addEventListener('blur', () => { if (!form.hidden) finish(true); });
-  input.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(false); });
+}
+
+function wireWorlds() {
+  const row = $('worlds');
+  let queued = false;
+  let settleUntil = 0; // ignore scroll-derived updates while a dot-click scroll settles
+  row.addEventListener('scroll', () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      if (Date.now() < settleUntil) return;
+      const i = Math.min(WORLD_IDS.length - 1, Math.max(0, Math.round(Math.abs(row.scrollLeft) / (row.clientWidth || 1))));
+      if (WORLD_IDS[i] !== active) { active = WORLD_IDS[i]; renderDots(); renderDevInfo(); }
+    });
+  }, { passive: true });
+  document.querySelectorAll('.dot').forEach((d) => d.addEventListener('click', () => {
+    const i = WORLD_IDS.indexOf(d.dataset.dot);
+    active = WORLD_IDS[i];
+    settleUntil = Date.now() + 600;
+    row.scrollTo({ left: i * row.clientWidth, behavior: 'smooth' });
+    renderDots();
+    renderDevInfo();
+  }));
 }
 
 function wireDev() {
   if (!DEV) return;
-  const shift = (n) => { if (!state) return; state.devOffsetDays += n; persist(); returnNote = null; render(); };
+  const shift = (n) => { state.devOffsetDays += n; persist(active); ui[active].returnNote = null; render(); };
   document.querySelectorAll('[data-shift]').forEach((b) => b.addEventListener('click', () => shift(Number(b.dataset.shift))));
   $('dev-shift-go').addEventListener('click', () => shift(parseInt($('dev-shift').value, 10) || 0));
   $('dev-streak-go').addEventListener('click', () => {
-    if (!state) return;
+    const w = state.worlds[active];
+    if (!w) return;
     const n = Math.min(10000, Math.max(0, parseInt($('dev-streak').value, 10) || 0));
-    state.presses = syntheticPresses(n, now(), !$('dev-open').checked);
-    state.seenMilestones = state.seenMilestones.filter((m) => m <= n);
-    persist(); returnNote = null; render();
+    w.presses = syntheticPresses(n, now(), !$('dev-open').checked);
+    w.seenMilestones = w.seenMilestones.filter((m) => m <= n);
+    persist(active); ui[active].returnNote = null; render();
   });
   $('dev-reset').addEventListener('click', () => {
-    state = null; statsOpen = false; $('flip').classList.remove('flipped');
-    try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+    state.worlds[active] = null;
+    ui[active].statsOpen = false;
+    ui[active].flip.classList.remove('flipped');
+    persist(active);
     render();
   });
 }
@@ -188,19 +261,22 @@ $('onboarding-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const name = cleanHabitName($('habit-input').value);
   $('onboarding-error').hidden = !!name;
-  if (name) startFresh(name);
+  if (name) startWorld('garden', name);
 });
-$('press').addEventListener('click', onPress);
-wireGesture();
-wireRename();
+WORLD_IDS.forEach(wireSlide);
+wireWorlds();
 wireDev();
 render();
 setInterval(() => {
-  if (!state || !$('rename-form').hidden) return;
-  const s = derive(state.presses, now());
-  const key = `${s.today}|${s.pressedToday}`;
-  if (key !== lastKey) { lastKey = key; render(); return; }
-  if (s.pressedToday) $('rest-cue').textContent = restCue();
+  if (!state.worlds.garden || WORLD_IDS.some((id) => !ui[id].renameForm.hidden)) return;
+  for (const id of WORLD_IDS) {
+    const w = state.worlds[id];
+    if (!w) continue;
+    const s = derive(w.presses, now());
+    const key = `${s.today}|${s.pressedToday}`;
+    if (key !== ui[id].lastKey) { render(); return; }
+    if (s.pressedToday) ui[id].cue.textContent = restCue(id);
+  }
 }, 30000);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

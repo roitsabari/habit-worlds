@@ -28,30 +28,72 @@
   </section>
 
   <section id="home" hidden>
-    <header>
-      <button id="habit-name" class="name" type="button" title="Rename"></button>
-      <form id="rename-form" hidden autocomplete="off">
-        <input id="rename-input" maxlength="40" aria-label="Habit name">
-      </form>
-    </header>
-
-    <div id="flip" class="flip" tabindex="0" aria-label="Your garden. Swipe sideways, double tap, or press Enter to peek at your numbers.">
-      <div class="flip-inner">
-        <div class="face front" id="garden"></div>
-        <div class="face back" id="stats" aria-hidden="true"></div>
-      </div>
+    <div id="worlds" class="worlds">
+      <section class="slide" data-world="garden" aria-label="Garden">
+        <header>
+          <button class="name" type="button" title="Rename"></button>
+          <form class="rename-form" hidden autocomplete="off">
+            <input class="rename-input" maxlength="40" aria-label="Habit name">
+          </form>
+        </header>
+        <form class="naming" hidden autocomplete="off">
+          <h2 class="naming-title"></h2>
+          <label class="naming-prompt"></label>
+          <input class="naming-input" aria-label="Habit name" maxlength="40" placeholder="e.g. Read, Stretch, Write">
+          <p class="error naming-error" role="alert" hidden></p>
+          <button type="submit" class="primary naming-go"></button>
+        </form>
+        <div class="world-body">
+          <div class="flip" tabindex="0">
+            <div class="flip-inner">
+              <div class="face front art"></div>
+              <div class="face back stats" aria-hidden="true"></div>
+            </div>
+          </div>
+          <button class="numbers" type="button" aria-pressed="false">Numbers</button>
+          <p class="message" aria-live="polite"></p>
+          <button class="primary press" type="button"></button>
+          <p class="soft rest-cue"></p>
+        </div>
+      </section>
+      <section class="slide" data-world="sky" aria-label="Night Sky">
+        <header>
+          <button class="name" type="button" title="Rename"></button>
+          <form class="rename-form" hidden autocomplete="off">
+            <input class="rename-input" maxlength="40" aria-label="Habit name">
+          </form>
+        </header>
+        <form class="naming" hidden autocomplete="off">
+          <h2 class="naming-title"></h2>
+          <label class="naming-prompt"></label>
+          <input class="naming-input" aria-label="Habit name" maxlength="40" placeholder="e.g. Read, Stretch, Write">
+          <p class="error naming-error" role="alert" hidden></p>
+          <button type="submit" class="primary naming-go"></button>
+        </form>
+        <div class="world-body">
+          <div class="flip" tabindex="0">
+            <div class="flip-inner">
+              <div class="face front art"></div>
+              <div class="face back stats" aria-hidden="true"></div>
+            </div>
+          </div>
+          <button class="numbers" type="button" aria-pressed="false">Numbers</button>
+          <p class="message" aria-live="polite"></p>
+          <button class="primary press" type="button"></button>
+          <p class="soft rest-cue"></p>
+        </div>
+      </section>
     </div>
-
+    <div id="dots" class="dots" role="tablist" aria-label="Worlds">
+      <button type="button" role="tab" class="dot" data-dot="garden" aria-label="Garden"></button>
+      <button type="button" role="tab" class="dot" data-dot="sky" aria-label="Night Sky"></button>
+    </div>
     <p id="save-note" class="soft" role="status" hidden>Your progress could not be saved in this browser.</p>
-    <p id="message" class="message" aria-live="polite"></p>
     <div id="milestone" class="milestone-overlay" hidden aria-live="polite"></div>
-
-    <button id="press" class="primary press" type="button"></button>
-    <p id="rest-cue" class="soft"></p>
   </section>
 
   <aside id="dev" hidden>
-    <strong>Dev</strong>
+    <strong>Dev (<span id="dev-world"></span>)</strong>
     <div class="row">
       <button data-shift="-1" type="button">-1 day</button>
       <button data-shift="1" type="button">+1 day</button>
@@ -64,7 +106,7 @@
       <label><input id="dev-open" type="checkbox"> leave today open</label>
       <button id="dev-streak-go" type="button">Set streak</button>
     </div>
-    <div class="row"><span id="dev-info"></span> <button id="dev-reset" type="button">Reset all</button></div>
+    <div class="row"><span id="dev-info"></span> <button id="dev-reset" type="button">Reset world</button></div>
   </aside>
 </main>
 <script type="module" src="src/app.js"></script>
