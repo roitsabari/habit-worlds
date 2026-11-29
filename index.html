@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Habit Worlds</title>
-<meta name="theme-color" content="#cfe9f1">
+<meta name="theme-color" content="#8fb4d4">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -111,6 +111,13 @@
       <input id="dev-streak" type="number" min="0" value="7" aria-label="Streak">
       <label><input id="dev-open" type="checkbox"> leave today open</label>
       <button id="dev-streak-go" type="button">Set streak</button>
+    </div>
+    <div class="row"><label>Day <input id="dev-day" type="range" min="0" max="100" value="0" aria-label="Scrub day 0 to 100"> <output id="dev-day-out">0</output></label></div>
+    <div class="row">
+      <button id="dev-anim-press" type="button">Press animation</button>
+      <button id="dev-anim-milestone" type="button">Milestone animation</button>
+      <button id="dev-anim-decay" type="button">Decay</button>
+      <button id="dev-anim-recovery" type="button">Recovery</button>
     </div>
     <div class="row"><span id="dev-info"></span> <button id="dev-reset" type="button">Reset world</button></div>
   </details></aside>

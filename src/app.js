@@ -4,6 +4,7 @@ import { renderSky, skyTopColor } from './sky.js';
 import { renderProgress, progressSummary, streakCount } from './chart.js';
 import { loadState, saveWorld } from './storage.js';
 import { WORLDS, WORLD_IDS, factForMilestone } from './worlds.js';
+import { decayFor, dayFor, MILESTONE_DAYS, MAX_DAY } from './scene.js';
 
 const DEV = new URLSearchParams(location.search).get('dev') === '1';
 const DAY_MS = 86400000;
@@ -21,7 +22,7 @@ for (const id of WORLD_IDS) {
   ui[id] = {
     el, statsOpen: false, returnNote: null, lastKey: '',
     body: q('.world-body'), naming: q('.naming'), name: q('.name'), renameForm: q('.rename-form'), renameInput: q('.rename-input'),
-    flip: q('.flip'), art: q('.art'), stats: q('.stats'), streak: q('.streak-count'), numbers: q('.numbers'), message: q('.message'), press: q('.press'), cue: q('.rest-cue'),
+    fx: null, flip: q('.flip'), art: q('.art'), stats: q('.stats'), streak: q('.streak-count'), numbers: q('.numbers'), message: q('.message'), press: q('.press'), cue: q('.rest-cue'),
   };
 }
 
@@ -77,7 +78,11 @@ function renderWorld(id) {
   u.streak.hidden = !sc;
   u.streak.textContent = sc ? sc.text : '';
   if (sc) u.streak.setAttribute('aria-label', sc.label);
-  u.art.innerHTML = RENDERERS[id](s, w.presses, id);
+  // One-shot effects (press, milestone, decay and recovery previews) apply to this render only.
+  const fx = u.fx || {};
+  u.fx = null;
+  u.art.innerHTML = RENDERERS[id](s, w.presses, id, fx);
+  if (fx.relax) relaxDecay(u, s);
   u.flip.setAttribute('aria-label', `${cfg.ariaPeek}. Double tap or press Enter to peek at your numbers.`);
   u.message.textContent = (u.returnNote && s.pressedToday) ? u.returnNote : cfg.welcome(s);
   const available = canPress(w.presses, t);
@@ -88,8 +93,22 @@ function renderWorld(id) {
   renderStats(id, s);
 }
 
+// Recovery: the world was drawn with its resting overlay, now the overlay and droop fade back (CSS transitions).
+function relaxDecay(u, s) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const svg = u.art.querySelector('svg');
+    if (!svg) return;
+    const t = decayFor(s.misses);
+    svg.style.setProperty('--droop', `${t.droop}deg`);
+    const overlay = svg.querySelector('.decay');
+    if (overlay) overlay.style.opacity = t.opacity;
+    const clouds = svg.querySelector('.decay-clouds');
+    if (clouds) clouds.style.opacity = t.clouds;
+  }));
+}
+
 const TOP_COLORS = { garden: gardenTopColor, sky: skyTopColor };
-const DEFAULT_TOP = { garden: '#cfe9f1', sky: '#16245a' };
+const DEFAULT_TOP = { garden: '#8fb4d4', sky: '#0f1838' };
 
 // Browser chrome (status bar) takes the active world's sky color.
 function renderThemeColor() {
@@ -104,6 +123,8 @@ function renderDevInfo() {
   const w = state.worlds[active];
   if (!w) { $('dev-info').textContent = `${active}: not started`; return; }
   const s = derive(w.presses, now());
+  $('dev-day').value = String(dayFor(s.streak));
+  $('dev-day-out').textContent = String(s.streak);
   $('dev-info').textContent = `${s.today} | streak ${s.streak} | ${WORLDS[active].stageNames[s.stageIndex]} | misses ${s.misses}`;
 }
 
@@ -155,6 +176,7 @@ function onPress(id) {
   const after = derive(w.presses, t);
   ui[id].returnNote = before.dimmed ? WORLDS[id].returnNote(before.regressed) : null;
   const m = milestoneToCelebrate(before, after, w.seenMilestones);
+  ui[id].fx = { justPressed: true, milestone: m === null ? undefined : m, decayMisses: before.dimmed ? before.misses : undefined, relax: before.dimmed };
   if (m !== null) {
     w.seenMilestones.push(m);
     showMilestone(id, WORLDS[id].stageNames[after.stageIndex], factForMilestone(id, m));
@@ -267,6 +289,32 @@ function wireDev() {
     w.seenMilestones = w.seenMilestones.filter((m) => m <= n);
     persist(active); ui[active].returnNote = null; render();
   });
+  const scrub = (n) => {
+    const w = state.worlds[active];
+    if (!w) return;
+    const day = Math.min(MAX_DAY, Math.max(0, parseInt(n, 10) || 0));
+    w.presses = syntheticPresses(day, now(), true);
+    ui[active].returnNote = null;
+    persist(active);
+    render();
+  };
+  const preview = (fx) => { ui[active].fx = fx; renderWorld(active); };
+  let decayStep = 0;
+  $('dev-day').addEventListener('input', () => scrub($('dev-day').value));
+  $('dev-anim-press').addEventListener('click', () => preview({ justPressed: true }));
+  $('dev-anim-milestone').addEventListener('click', () => {
+    const w = state.worlds[active];
+    if (!w) return;
+    const cur = derive(w.presses, now()).streak;
+    const m = MILESTONE_DAYS.find((d) => d >= cur) || MILESTONE_DAYS[0];
+    if (m !== cur) scrub(m);
+    const after = derive(state.worlds[active].presses, now());
+    ui[active].fx = { justPressed: true, milestone: m };
+    renderWorld(active);
+    showMilestone(active, WORLDS[active].stageNames[after.stageIndex], factForMilestone(active, m));
+  });
+  $('dev-anim-decay').addEventListener('click', () => { decayStep = (decayStep % 5) + 1; preview({ decayMisses: decayStep }); });
+  $('dev-anim-recovery').addEventListener('click', () => preview({ decayMisses: 3, relax: true }));
   $('dev-reset').addEventListener('click', () => {
     state.worlds[active] = null;
     ui[active].statsOpen = false;
@@ -282,6 +330,9 @@ $('onboarding-form').addEventListener('submit', (e) => {
   $('onboarding-error').hidden = !!name;
   if (name) startWorld('garden', name);
 });
+// Pause every animation while the tab is hidden.
+document.addEventListener('visibilitychange', () => $('app').classList.toggle('paused', document.hidden));
+$('app').classList.toggle('paused', document.hidden);
 WORLD_IDS.forEach(wireSlide);
 wireWorlds();
 wireDev();
