@@ -44,8 +44,8 @@ function stars(idx, dimLevel, uid) {
   if (idx >= 1) {
     out += `<path d="M${STARS[0][0]} ${STARS[0][1]} L${STARS[1][0]} ${STARS[1][1]} L${STARS[2][0]} ${STARS[2][1]} L${STARS[3][0]} ${STARS[3][1]} L${STARS[4][0]} ${STARS[4][1]} L${STARS[5][0]} ${STARS[5][1]} M${STARS[2][0]} ${STARS[2][1]} L${STARS[8][0]} ${STARS[8][1]}" stroke="#cfd8ff" stroke-width=".8" stroke-opacity=".55" fill="none"/>`;
   }
-  // Scaled about the center so the whole field stays inside the band a narrow phone shows (x 66-234).
-  return `<g id="stars-${uid}" opacity="${r1(1 - dimLevel * 0.17)}"><g transform="translate(150 0) scale(.7) translate(-150 0)">${out}</g></g>`;
+  // Scaled about the center so the whole field stays inside the band a narrow phone shows (about x 80-220 on a tall phone).
+  return `<g id="stars-${uid}" opacity="${r1(1 - dimLevel * 0.17)}"><g transform="translate(150 40) scale(.6) translate(-150 -40)">${out}</g></g>`;
 }
 
 function orbit(idx, frozen) {
