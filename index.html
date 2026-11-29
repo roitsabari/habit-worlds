@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Habit Worlds</title>
+<meta name="theme-color" content="#4f9a4a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Habit Worlds">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="app">
+  <section id="onboarding" hidden>
+    <h1>Plant a habit</h1>
+    <p class="soft">One habit. One garden. One button a day.</p>
+    <form id="onboarding-form" autocomplete="off">
+      <label for="habit-input">What will you grow?</label>
+      <input id="habit-input" name="habit" maxlength="40" placeholder="e.g. Read, Stretch, Write">
+      <p id="onboarding-error" class="error" role="alert" hidden>Give your habit a name to plant it.</p>
+      <button type="submit" class="primary">Plant it</button>
+    </form>
+  </section>
+
+  <section id="home" hidden>
+    <header>
+      <button id="habit-name" class="name" type="button" title="Rename"></button>
+      <form id="rename-form" hidden autocomplete="off">
+        <input id="rename-input" maxlength="40" aria-label="Habit name">
+      </form>
+    </header>
+
+    <div id="flip" class="flip" tabindex="0" aria-label="Your garden. Swipe sideways, double tap, or press Enter to peek at your numbers.">
+      <div class="flip-inner">
+        <div class="face front" id="garden"></div>
+        <div class="face back" id="stats" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <p id="save-note" class="soft" role="status" hidden>Your progress could not be saved in this browser.</p>
+    <p id="message" class="message" aria-live="polite"></p>
+    <div id="milestone" class="milestone-overlay" hidden aria-live="polite"></div>
+
+    <button id="press" class="primary press" type="button"></button>
+    <p id="rest-cue" class="soft"></p>
+  </section>
+
+  <aside id="dev" hidden>
+    <strong>Dev</strong>
+    <div class="row">
+      <button data-shift="-1" type="button">-1 day</button>
+      <button data-shift="1" type="button">+1 day</button>
+      <button data-shift="7" type="button">+7 days</button>
+      <input id="dev-shift" type="number" value="3" aria-label="Days to shift">
+      <button id="dev-shift-go" type="button">Shift</button>
+    </div>
+    <div class="row">
+      <input id="dev-streak" type="number" min="0" value="7" aria-label="Streak">
+      <label><input id="dev-open" type="checkbox"> leave today open</label>
+      <button id="dev-streak-go" type="button">Set streak</button>
+    </div>
+    <div class="row"><span id="dev-info"></span> <button id="dev-reset" type="button">Reset all</button></div>
+  </aside>
+</main>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
