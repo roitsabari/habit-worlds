@@ -1,7 +1,7 @@
 // Creature renderer: a thin layer over the element registry. A pure function of the Streak (and rested days).
 // No clock, no Math.random.
 
-import { renderLayers, burst, decayFor, dayFor, topColor, BURST_AT } from './scene.js';
+import { renderLayers, burst, decayFor, dayFor, topColor, ambientAttrs, BURST_AT } from './scene.js';
 import { DRAW, EXTRA, WALL_TOP, TINTS } from './creature-art.js';
 
 const FLOOR = 214;
@@ -51,11 +51,12 @@ function sleepPose(day, level) {
 export function renderCreature(s, presses, uid = 'c', opts = {}) {
   const misses = opts.decayMisses ?? s.misses;
   const dc = decayFor(misses);
+  const am = ambientAttrs(s.streak, misses);
   const level = dc.opacity ? Math.max(1, restLevel(misses)) : 0;
   const day = dayFor(s.streak);
   const sleepy = level >= 2 && day >= 7;
   const cls = `creature${level ? ` rest-${level}` : ''}${sleepy ? ' sleepy' : ''}`;
-  return `<svg class="${cls}" viewBox="0 0 300 300" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Your creature${level ? (level >= 2 ? ', sleeping and cozy' : ', yawning and sleepy') : ''}" xmlns="http://www.w3.org/2000/svg">` +
+  return `<svg class="${cls}"${am.rare} style="${am.vars}" viewBox="0 0 300 300" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Your creature${level ? (level >= 2 ? ', sleeping and cozy' : ', yawning and sleepy') : ''}" xmlns="http://www.w3.org/2000/svg">` +
     `<defs><linearGradient id="wall-${uid}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${FLOOR}"><stop offset="0" stop-color="${WALL_TOP}"/><stop offset="1" stop-color="#4a3340"/></linearGradient>` +
     `<radialGradient id="cg-${uid}"><stop offset="0" stop-color="#ffd9a0" stop-opacity=".55"/><stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/></radialGradient>` +
     `<filter id="blur-${uid}" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="3"/></filter></defs>` +

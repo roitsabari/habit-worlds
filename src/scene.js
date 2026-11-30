@@ -3,6 +3,7 @@
 // No clock, no Math.random: shape, position and tint come from a seed of world id + element day.
 
 import { MILESTONES } from './rules.js';
+import { AMBIENT, STILL, still, tierOf, ambientDecay } from './ambient.js';
 
 export const MAX_DAY = 100;
 export const MILESTONE_DAYS = MILESTONES;
@@ -330,7 +331,20 @@ export function renderLayers(world, draw, streak, opts = {}) {
     const fresh = animate && isNew && (multi ? ms === null && el.at === newest : true);
     const quiet = multi && animate && isNew && !fresh && !play;
     const cls = `el e-${el.id}${el.plant ? ' plant' : ''}${fresh ? ` fresh fresh-${el.kind}` : ''}${play ? ' ms-play' : ''}${quiet ? ' grew-quiet' : ''}`;
-    const body = draw[el.id]({ rng: rngFor(world, el.at, el.id), at: el.at, uid, day });
+    let body = draw[el.id]({ rng: rngFor(world, el.at, el.id), at: el.at, uid, day });
+    const off = (STILL[world] || {})[el.id];
+    if (off) body = still(body, off);
+    const amb = (AMBIENT[world] || {})[el.id];
+    if (amb) {
+      // Seeded rhythm: each element gets its own duration and phase, so neighbors never move in lockstep.
+      const ar = rngFor(world, el.at, `${el.id}:amb`);
+      const t = r1(amb[1] * (0.9 + ar() * 0.25));
+      const vars = `--t:${t}s;--d:${-r1(ar() * t)}s`;
+      // A body that is one bare shape carries the loop itself, so it costs no extra node.
+      body = /^<(path|circle|ellipse)(?![^>]*\b(?:class|style)=)[^>]*\/>$/.test(body)
+        ? body.replace(/^<(\w+)/, `<$1 class="amb ${amb[0]}" style="${vars}"`)
+        : `<g class="amb ${amb[0]}" style="${vars}">${body}</g>`;
+    }
     out += `<g class="${cls}" data-el="${el.id}" data-at="${el.at}">${body}</g>`;
   }
   shut();
@@ -350,6 +364,12 @@ export function renderLayers(world, draw, streak, opts = {}) {
     out += burst(world, ms, cx, cy);
   }
   return out;
+}
+
+/** Root attributes for ambient motion: the tier, how slowly and softly it moves while resting, and whether rare events run. */
+export function ambientAttrs(streak, misses) {
+  const a = ambientDecay(misses);
+  return { tier: tierOf(dayFor(streak)), rare: a.rare ? '' : ' data-rare="off"', vars: `--amb-slow:${a.slow};--amb-amp:${a.amp}` };
 }
 
 const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));

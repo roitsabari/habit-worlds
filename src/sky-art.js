@@ -40,7 +40,7 @@ const lit = (f) => {
 const moonLit = (f) => fill(lit(f), '#fff3d0');
 const lines = (list, color, w, op, extra = '') => stroke(list.map(([a, b]) => `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`).join(''), color, w, ` opacity="${op}"${extra}`);
 const shoot = (x, y, delay, dur) => `<path class="shoot" d="M${x} ${y}l-18 -7" stroke="#fff" stroke-width="1.4" stroke-linecap="round" fill="none" style="animation-delay:${delay}s;animation-duration:${dur}s"/>`;
-const meteor = (x, y, delay) => `<path class="meteor" d="M${x} ${y}l-14 -6" stroke="#dfe8ff" stroke-width="1.3" stroke-linecap="round" fill="none" style="animation-delay:${delay}s"/>`;
+const meteors = (list, delay) => `<path class="meteor" d="${list.map(([x, y]) => `M${x} ${y}l-14 -6`).join('')}" stroke="#dfe8ff" stroke-width="1.3" stroke-linecap="round" fill="none" style="animation-delay:${delay}s"/>`;
 // A soft aurora ribbon along the horizon, y is its top edge.
 const ribbon = (uid, y, th, color, op, live = false) => `${live ? `<g class="aurora" style="animation-delay:${n(op * 10)}s">` : ''}<path d="M-600 ${y}Q-300 ${y - 18} 0 ${y + 4}T150 ${y - 6}T300 ${y + 2}T600 ${y - 8}V${y - 8 + th}H-600z" fill="${color}" opacity="${op}"${blur(uid)}/>${live ? '</g>' : ''}`;
 const arms = (cx, cy, k) => [0, Math.PI].map((a0) => {
@@ -97,7 +97,7 @@ export const DRAW = {
   satellite: () => '<g class="sat"><circle cx="70" cy="24" r="1" fill="#fff"/></g>',
   constellation2: () => stroke('M88 110L100 128L118 120', '#cfd8ff', 0.8, ' opacity=".6"') + stroke(dots([[88, 110], [100, 128], [118, 120]]), '#fff', 2),
   'moon-full': ({ uid }) => fill(circ(MOON[0], MOON[1], MOON[2]), '#fff3d0') + `<circle cx="${MOON[0]}" cy="${MOON[1]}" r="22" fill="#dfe6ff" opacity=".16"${blur(uid)}/>`,
-  'shoot-pair': () => shoot(150, 30, 1, 9) + shoot(100, 70, 4.5, 11),
+  'shoot-pair': () => `<path class="shoot" d="M150 30l-18 -7M100 70l-18 -7" stroke="#fff" stroke-width="1.4" stroke-linecap="round" fill="none" style="animation-delay:1s;animation-duration:9s"/>`,
   'halo-flare': () => `<g class="breathe"><circle cx="${MOON[0]}" cy="${MOON[1]}" r="30" fill="none" stroke="#fff3d0" stroke-width="2" opacity=".25"/></g>`,
 
   // Days 31-49
@@ -131,9 +131,9 @@ export const DRAW = {
   'planet2-glow': () => `<circle cx="${PLANET2[0]}" cy="${PLANET2[1]}" r="6" fill="#7fd0c0" opacity=".2"/>`,
 
   // Days 75-100
-  meteors: () => meteor(80, 40, 0) + meteor(200, 60, 3.2),
+  meteors: () => meteors([[80, 40], [200, 60]], 0),
   'aurora-faint': ({ uid }) => ribbon(uid, 232, 12, '#5fe3b0', 0.14),
-  meteors2: () => meteor(100, 80, 4.4) + meteor(212, 96, 7.6),
+  meteors2: () => meteors([[100, 80], [212, 96]], 4.4),
   'galaxy-core': ({ uid }) => `<ellipse cx="150" cy="176" rx="24" ry="12" transform="rotate(-20 150 176)" fill="#ffe9b0" opacity=".26"${blur(uid)}/>`,
   'galaxy-spiral': ({ uid }) => `<g class="spin" style="transform-origin:150px 176px">${stroke(arms(150, 176, 0.8), '#b9a6ff', 4, ` opacity=".35"${blur(uid)}`)}</g>`,
   'aurora-colors': ({ uid }) => ribbon(uid, 218, 14, '#c08cff', 0.2),

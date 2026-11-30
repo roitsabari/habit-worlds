@@ -1,7 +1,7 @@
 // Night Sky renderer: a thin layer over the element registry. A pure function of the Streak (and rested days).
 // No clock, no Math.random.
 
-import { renderLayers, decayFor, dayFor, topColor } from './scene.js';
+import { renderLayers, decayFor, dayFor, topColor, ambientAttrs } from './scene.js';
 import { DRAW, SKY_TOP, TINTS } from './sky-art.js';
 
 /** Top-of-sky color for a derived state, used to tint the browser chrome. */
@@ -16,7 +16,8 @@ export const skyTopColor = (s) => topColor(SKY_TOP, TINTS, dayFor(s.streak));
  */
 export function renderSky(s, presses, uid = 's', opts = {}) {
   const dc = decayFor(opts.decayMisses ?? s.misses);
-  return `<svg class="sky${dc.opacity ? ' dimmed' : ''}" viewBox="0 0 300 300" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Your night sky${dc.opacity ? ', clouds drifting in' : ''}" xmlns="http://www.w3.org/2000/svg">` +
+  const am = ambientAttrs(s.streak, opts.decayMisses ?? s.misses);
+  return `<svg class="sky${dc.opacity ? ' dimmed' : ''}"${am.rare} style="${am.vars}" viewBox="0 0 300 300" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Your night sky${dc.opacity ? ', clouds drifting in' : ''}" xmlns="http://www.w3.org/2000/svg">` +
     `<defs><linearGradient id="sky-${uid}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="250"><stop offset="0" stop-color="${SKY_TOP}"/><stop offset="1" stop-color="#2c3f80"/></linearGradient>` +
     `<filter id="blur-${uid}" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="6"/></filter></defs>` +
     '<rect x="-600" y="-600" width="1500" height="1500" fill="url(#sky-' + uid + ')"/>' +
