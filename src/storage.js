@@ -1,3 +1,4 @@
+// Legacy v1/v2 reader. The app stores habits in store.js (v3) and reads this module only to migrate.
 // Browser-local persistence. Corrupt or missing data never throws.
 // v2 shape: { worlds: { garden, sky, creature }, devOffsetDays }, each world { habit, presses, seenMilestones } or null.
 // A world may also carry an optional `frequencyLog` (see rules.js). It is written only when it has entries, so a world

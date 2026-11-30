@@ -18,7 +18,12 @@ export const WORLDS = {
     facts: null,
     overlayMs: 2400,
     ariaPeek: 'Your garden',
-    naming: null,
+    naming: {
+      title: 'Plant a habit',
+      prompt: 'What will you grow?',
+      button: 'Plant it',
+      error: 'Give your habit a name to plant it.',
+    },
     milestoneText: (name) => `Your garden reached ${name}`,
     welcome(s) {
       if (s.pressedToday) {

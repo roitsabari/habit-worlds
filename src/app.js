@@ -5,44 +5,68 @@ import {
 import {
   frequencyLabel, unitLabel, stepWord, progressLine, backKind, defaultCount, clampCount, countWord, startLine, pendingLine,
 } from './frequency.js';
-import { renderGarden, gardenTopColor } from './garden.js';
-import { renderSky, skyTopColor } from './sky.js';
-import { renderCreature, creatureTopColor } from './creature.js';
 import { renderProgress, progressSummary, streakCount } from './chart.js';
-import { loadState, saveWorld } from './storage.js';
-import { WORLDS, WORLD_IDS, factForMilestone } from './worlds.js';
+import { loadState, saveHabit, addHabit, deleteHabit } from './store.js';
+import { WORLDS, factForMilestone } from './worlds.js';
 import { decayFor, dayFor, MILESTONE_DAYS, MAX_DAY } from './scene.js';
+import { createHabit, removeHabit, deleteCopy, dotWindow, dotLabel, defaultTheme, MAX_HABITS } from './habits.js';
+import { renderHabitArt, renderThemePreview, habitTopColor, DEFAULT_TOP } from './art.js';
 
 const DEV = new URLSearchParams(location.search).get('dev') === '1';
 const DAY_MS = 86400000;
 const $ = (id) => document.getElementById(id);
-const RENDERERS = { garden: renderGarden, sky: renderSky, creature: renderCreature };
 
 const state = loadState();
 if (!DEV) state.devOffsetDays = 0; // a dev clock offset never leaks into a normal session
-let active = 'garden';
+let active = state.habits.length ? state.habits[0].id : null; // the habit showing, by id
 let milestoneTimer = null;
-const ui = {};
-for (const id of WORLD_IDS) {
-  const el = document.querySelector(`.slide[data-world="${id}"]`);
+const ui = {}; // habit id -> its slide's elements
+
+const habitOf = (id) => state.habits.find((h) => h.id === id) || null;
+const indexOf = (id) => state.habits.findIndex((h) => h.id === id);
+// Only the active habit and its neighbors draw their world; the others keep a plain themed slide until a swipe nears them.
+const isNear = (id) => active !== null && Math.abs(indexOf(id) - indexOf(active)) <= 1;
+const rand = () => {
+  try { return crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296; } catch { return Math.random(); }
+};
+
+/** Builds a slide for a habit from the template and wires it. */
+function makeSlide(h) {
+  const el = document.getElementById('slide-tpl').content.firstElementChild.cloneNode(true);
+  el.dataset.world = h.theme;
+  el.dataset.id = h.id;
+  el.setAttribute('aria-label', WORLDS[h.theme].label);
   const q = (sel) => el.querySelector(sel);
-  ui[id] = {
-    el, statsOpen: false, returnNote: null, lastKey: '',
-    body: q('.world-body'), naming: q('.naming'), name: q('.name'), renameForm: q('.rename-form'), renameInput: q('.rename-input'),
-    fx: null, gear: q('.gear'), flip: q('.flip'), art: q('.art'), stats: q('.stats'), streak: q('.streak-count'), numbers: q('.numbers'), message: q('.message'), press: q('.press'), cue: q('.rest-cue'),
+  ui[h.id] = {
+    el, statsOpen: false, returnNote: null, lastKey: '', artOn: false,
+    body: q('.world-body'), name: q('.name'), renameForm: q('.rename-form'), renameInput: q('.rename-input'),
+    fx: null, gear: q('.gear'), add: q('.add'), flip: q('.flip'), art: q('.art'), stats: q('.stats'), streak: q('.streak-count'), numbers: q('.numbers'), message: q('.message'), press: q('.press'), cue: q('.rest-cue'),
   };
+  wireSlide(h.id);
+  return el;
+}
+
+/** Makes the slides match the habit list: new ones are added, deleted ones removed, order follows the list. */
+function syncSlides() {
+  const row = $('worlds');
+  for (const id of Object.keys(ui)) if (!habitOf(id)) { ui[id].el.remove(); delete ui[id]; }
+  state.habits.forEach((h, i) => {
+    if (!ui[h.id]) makeSlide(h);
+    if (row.children[i] !== ui[h.id].el) row.insertBefore(ui[h.id].el, row.children[i] || null);
+  });
+  if (!habitOf(active)) active = state.habits.length ? state.habits[0].id : null;
 }
 
 const logOf = (w) => w.frequencyLog || [];
 const now = () => new Date(Date.now() + (DEV ? state.devOffsetDays : 0) * DAY_MS);
 const persist = (id) => {
-  const ok = saveWorld(state, id);
+  const ok = saveHabit(state, id);
   $('save-note').hidden = ok;
 };
 
-function restCue(id, prog) {
+function restCue(theme, prog) {
   const hours = msUntilNextBoundary(now()) / 3600000;
-  const cfg = WORLDS[id];
+  const cfg = WORLDS[theme];
   const c = cfg.restCue;
   const legacy = hours < 1 ? c.soon : (hours < 6 ? c.hours : c.night);
   const back = backKind(prog.kind, prog.daysUntilBack);
@@ -52,11 +76,11 @@ function restCue(id, prog) {
 }
 
 /** The line under the Button: quiet progress, then when it returns. Empty for an available once-a-day Button. */
-function cueText(id, w, t) {
+function cueText(w, t) {
   const prog = pressProgress(w.presses, t, logOf(w));
   const f = { kind: prog.kind, n: prog.n };
   const parts = [progressLine(f, prog.count)];
-  if (!prog.canPress) parts.push(restCue(id, prog));
+  if (!prog.canPress) parts.push(restCue(w.theme, prog));
   return parts.filter(Boolean).join(' \u00b7 ');
 }
 
@@ -67,9 +91,10 @@ function renderStats(id, s) {
     u.stats.setAttribute('aria-hidden', 'true');
     return;
   }
+  const w = habitOf(id);
   const pct = `${Math.round(s.completionRate * 100)}%`;
   const unit = unitLabel(s.frequency) ? ` <small class="unit">${unitLabel(s.frequency)}</small>` : '';
-  const hist = history(state.worlds[id].presses, now(), 84, logOf(state.worlds[id]));
+  const hist = history(w.presses, now(), 84, logOf(w));
   const chart = renderProgress(hist);
   const progress = chart ? `<figure class="progress-wrap"><figcaption>Your progress</figcaption>${chart}<p class="soft chart-note">${progressSummary(hist)}</p></figure>` : '';
   u.stats.innerHTML = `<div class="stats-body"><dl class="stats-list"><div><dt>Current streak</dt><dd>${s.steps}${unit}</dd></div><div><dt>Longest streak</dt><dd>${s.longestStreak}${unit}</dd></div><div><dt>Completion rate</dt><dd>${pct}</dd></div></dl>${progress}</div>`;
@@ -81,19 +106,9 @@ const stateKey = (s, prog) => `${s.today}|${prog.count}|${prog.canPress}`;
 
 function renderWorld(id) {
   const u = ui[id];
-  const w = state.worlds[id];
-  const cfg = WORLDS[id];
-  u.naming.hidden = !!w || !cfg.naming;
-  u.body.hidden = !w;
-  u.name.hidden = !w || !u.renameForm.hidden;
-  if (!w) {
-    if (cfg.naming) {
-      u.el.querySelector('.naming-title').textContent = cfg.naming.title;
-      u.el.querySelector('.naming-prompt').textContent = cfg.naming.prompt;
-      u.el.querySelector('.naming-go').textContent = cfg.naming.button;
-    }
-    return;
-  }
+  const w = habitOf(id);
+  const cfg = WORLDS[w.theme];
+  u.name.hidden = !u.renameForm.hidden;
   const t = now();
   const s = derive(w.presses, t, logOf(w));
   const prog = pressProgress(w.presses, t, logOf(w));
@@ -107,16 +122,26 @@ function renderWorld(id) {
   // One-shot effects (press, milestone, decay and recovery previews) apply to this render only.
   const fx = u.fx || {};
   u.fx = null;
-  u.art.innerHTML = RENDERERS[id](s, w.presses, id, fx);
-  if (fx.relax) relaxDecay(u, s);
+  u.artOn = isNear(id);
+  if (u.artOn) {
+    u.art.innerHTML = renderHabitArt(w, s, w.presses, fx);
+    if (fx.relax) relaxDecay(u, s);
+  } else {
+    u.art.replaceChildren();
+  }
   u.flip.setAttribute('aria-label', `${cfg.ariaPeek}. Double tap or press Enter to peek at your numbers.`);
   u.message.textContent = (u.returnNote && s.pressedToday) ? u.returnNote : cfg.welcome(s);
   const available = prog.canPress;
   u.press.textContent = available ? 'I did it today' : 'Resting';
   u.press.setAttribute('aria-disabled', String(!available));
-  u.cue.textContent = cueText(id, w, t);
+  u.cue.textContent = cueText(w, t);
   u.numbers.setAttribute('aria-pressed', String(u.statsOpen));
   renderStats(id, s);
+}
+
+/** Draws or clears the worlds whose distance from the active habit changed. */
+function refreshNear() {
+  for (const h of state.habits) if (ui[h.id] && ui[h.id].artOn !== isNear(h.id)) renderWorld(h.id);
 }
 
 // Recovery: the world was drawn with its resting overlay, now the overlay and droop fade back (CSS transitions).
@@ -142,47 +167,40 @@ function relaxDecay(u, s) {
   }));
 }
 
-const TOP_COLORS = { garden: gardenTopColor, sky: skyTopColor, creature: creatureTopColor };
-const DEFAULT_TOP = { garden: '#8fb4d4', sky: '#0f1838', creature: '#34253a' };
-
-// Browser chrome (status bar) takes the active world's sky color.
+// Browser chrome (status bar) takes the active habit's sky color, tinted like its world.
 function renderThemeColor() {
-  const w = state.worlds[active];
-  const color = w ? TOP_COLORS[active](derive(w.presses, now(), logOf(w))) : DEFAULT_TOP[active];
+  const w = habitOf(active);
+  const color = w ? habitTopColor(w, derive(w.presses, now(), logOf(w))) : DEFAULT_TOP.garden;
   document.querySelector('meta[name="theme-color"]').setAttribute('content', color);
 }
 
 function renderDevInfo() {
   if (!DEV) return;
-  $('dev-world').textContent = WORLDS[active].label;
-  const w = state.worlds[active];
-  if (!w) { $('dev-info').textContent = `${active}: not started`; return; }
+  const w = habitOf(active);
+  $('dev-world').textContent = w ? `${WORLDS[w.theme].label}: ${w.habit}` : 'none';
+  if (!w) { $('dev-info').textContent = 'no habits'; return; }
   const s = derive(w.presses, now(), logOf(w));
   $('dev-day').value = String(dayFor(s.streak));
   $('dev-day-out').textContent = String(s.streak);
-  $('dev-info').textContent = `${s.today} | ${frequencyLabel(s.frequency)} | world day ${s.streak} | steps ${s.steps} | ${WORLDS[active].stageNames[s.stageIndex]} | rested ${s.misses}`;
+  $('dev-info').textContent = `${s.today} | ${frequencyLabel(s.frequency)} | world day ${s.streak} | steps ${s.steps} | ${WORLDS[w.theme].stageNames[s.stageIndex]} | rested ${s.misses}`;
 }
 
 function render() {
-  const started = !!state.worlds.garden;
-  $('onboarding').hidden = started;
-  $('home').hidden = !started;
   $('dev').hidden = !DEV;
-  if (!started) {
-    $('habit-input').focus();
-    return;
-  }
-  for (const id of WORLD_IDS) renderWorld(id);
+  syncSlides();
+  for (const h of state.habits) renderWorld(h.id);
   renderDots();
   renderDevInfo();
+  if (!state.habits.length && sheet.el.hidden) openCreate(true); // never a blank screen
 }
 
 function showMilestone(id, stageName, fact) {
   const box = $('milestone');
-  const cfg = WORLDS[id];
+  const cfg = WORLDS[habitOf(id).theme];
   clearTimeout(milestoneTimer);
   box.classList.remove('out');
-  box.dataset.world = id;
+  box.dataset.world = cfg.id;
+  box.dataset.habit = id;
   box.replaceChildren();
   const span = document.createElement('span');
   const title = document.createElement('strong');
@@ -202,7 +220,7 @@ function showMilestone(id, stageName, fact) {
 }
 
 function onPress(id) {
-  const w = state.worlds[id];
+  const w = habitOf(id);
   if (!w) return;
   const t = now();
   const log = logOf(w);
@@ -210,19 +228,19 @@ function onPress(id) {
   const before = derive(w.presses, t, log);
   w.presses = press(w.presses, t, log);
   const after = derive(w.presses, t, log);
-  ui[id].returnNote = before.dimmed ? WORLDS[id].returnNote(before.regressed) : null;
+  ui[id].returnNote = before.dimmed ? WORLDS[w.theme].returnNote(before.regressed) : null;
   // A Press can add several world days at once. The highest unseen Milestone it crossed plays; every crossed one is marked seen.
   const m = milestoneToCelebrate(before, after, w.seenMilestones);
   ui[id].fx = { justPressed: true, fromDay: before.streak, milestone: m === null ? undefined : m, decayMisses: before.dimmed ? before.misses : undefined, relax: before.dimmed };
   for (const c of milestonesCrossed(before, after)) if (!w.seenMilestones.includes(c)) w.seenMilestones.push(c);
-  if (m !== null) showMilestone(id, WORLDS[id].stageNames[STAGES.findIndex((st) => st.at === m)], factForMilestone(id, m)); // the stage of the milestone shown
+  if (m !== null) showMilestone(id, WORLDS[w.theme].stageNames[STAGES.findIndex((st) => st.at === m)], factForMilestone(w.theme, m)); // the stage of the milestone shown
   persist(id);
   render();
 }
 
 function setStats(id, open) {
   const u = ui[id];
-  const w = state.worlds[id];
+  const w = habitOf(id);
   if (!w) return;
   u.statsOpen = open;
   u.flip.classList.toggle('flipped', open);
@@ -230,7 +248,7 @@ function setStats(id, open) {
   if (open) {
     renderStats(id, derive(w.presses, now(), logOf(w)));
   } else {
-    setTimeout(() => { if (state.worlds[id] && !u.statsOpen) renderStats(id, derive(state.worlds[id].presses, now(), logOf(state.worlds[id]))); }, 650);
+    setTimeout(() => { const h = habitOf(id); if (h && ui[id] && !u.statsOpen) renderStats(id, derive(h.presses, now(), logOf(h))); }, 650);
     u.stats.setAttribute('aria-hidden', 'true');
   }
 }
@@ -238,22 +256,24 @@ function setStats(id, open) {
 function wireSlide(id) {
   const u = ui[id];
   u.press.addEventListener('click', () => onPress(id));
-  u.gear.addEventListener('click', () => openSheet(id));
+  u.gear.addEventListener('click', () => openEdit(id, u.gear));
+  u.add.addEventListener('click', () => openCreate(false, u.add));
   u.numbers.addEventListener('click', () => setStats(id, !u.statsOpen));
   u.flip.addEventListener('dblclick', () => setStats(id, !u.statsOpen));
   u.flip.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStats(id, !u.statsOpen); }
   });
   u.name.addEventListener('click', () => {
-    u.renameInput.value = state.worlds[id].habit;
+    u.renameInput.value = habitOf(id).habit;
     u.name.hidden = true;
     u.renameForm.hidden = false;
     u.renameInput.focus();
     u.renameInput.select();
   });
   const finish = (commit) => {
+    if (!habitOf(id)) return;
     const v = cleanHabitName(u.renameInput.value);
-    if (commit && v) { state.worlds[id].habit = v; persist(id); }
+    if (commit && v) { habitOf(id).habit = v.slice(0, 40); persist(id); }
     u.renameForm.hidden = true;
     u.name.hidden = false;
     render();
@@ -261,74 +281,187 @@ function wireSlide(id) {
   u.renameForm.addEventListener('submit', (e) => { e.preventDefault(); finish(true); });
   u.renameInput.addEventListener('blur', () => { if (!u.renameForm.hidden) finish(true); });
   u.renameInput.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(false); });
-  u.naming.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const name = cleanHabitName(u.el.querySelector('.naming-input').value);
-    const err = u.el.querySelector('.naming-error');
-    err.textContent = WORLDS[id].naming ? WORLDS[id].naming.error : '';
-    err.hidden = !!name;
-    if (name) startWorld(id, name);
-  });
 }
 
-function startWorld(id, habit) {
-  state.worlds[id] = { habit, presses: [], seenMilestones: [] };
-  ui[id].returnNote = null;
-  persist(id);
-  render();
-}
-
-// Which world is showing: the slide that is more than halfway into view.
+// Pagination: a window of at most seven dots that follows the active habit.
 function renderDots() {
   renderThemeColor();
-  document.querySelectorAll('.dot').forEach((d) => {
-    const on = d.dataset.dot === active;
-    d.classList.toggle('active', on);
-    d.setAttribute('aria-selected', String(on));
-  });
+  const row = $('dots');
+  const n = state.habits.length;
+  const at = indexOf(active);
+  row.replaceChildren(...dotWindow(n, at).map(({ index, small }) => {
+    const h = state.habits[index];
+    const d = document.createElement('button');
+    d.type = 'button';
+    d.className = `dot${index === at ? ' active' : ''}${small ? ' small' : ''}`;
+    d.setAttribute('role', 'tab');
+    d.dataset.theme = h.theme;
+    d.dataset.id = h.id;
+    d.setAttribute('aria-label', dotLabel(h, index, n));
+    d.setAttribute('aria-selected', String(index === at));
+    return d;
+  }));
 }
 
-// Settings sheet: edits the name and the frequency of one world's habit. One sheet, reused by every world.
-const sheet = { el: $('sheet'), id: null, kind: 'day', n: 1, shown: { kind: 'day', n: 1 }, opener: null };
+let settleUntil = 0; // ignore scroll-derived updates while a programmatic scroll settles
+function goTo(id, smooth) {
+  const row = $('worlds');
+  const i = indexOf(id);
+  if (i < 0) return;
+  active = id;
+  settleUntil = Date.now() + (smooth ? 600 : 100);
+  row.scrollTo({ left: i * row.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
+  refreshNear();
+  renderDots();
+  renderDevInfo();
+}
+
+// One bottom sheet serves four states: create (theme, name, frequency), edit (name, frequency, Delete), confirm Delete and the cap note.
+const sheet = { el: $('sheet'), mode: null, id: null, theme: 'garden', kind: 'day', n: 1, shown: { kind: 'day', n: 1 }, opener: null, busy: false, full: false, previews: false };
+const SHEET_PANELS = { create: 'sheet-form', edit: 'sheet-form', confirm: 'sheet-confirm', cap: 'sheet-cap' };
+
+function setMode(mode) {
+  sheet.mode = mode;
+  for (const id of new Set(Object.values(SHEET_PANELS))) $(id).hidden = SHEET_PANELS[mode] !== id;
+  const create = mode === 'create';
+  $('sheet-themes').hidden = !create;
+  $('sheet-delete').hidden = mode !== 'edit';
+  $('sheet-pending').hidden = create;
+  $('sheet-save').textContent = create ? 'Start' : 'Save';
+  $('sheet-close').textContent = create ? 'Cancel' : 'Close';
+  $('sheet-title').textContent = { create: sheet.full ? 'Start a habit' : 'New habit', edit: 'Habit settings', confirm: 'Delete this habit', cap: 'New habit' }[mode];
+}
+
+function fillPreviews() {
+  if (sheet.previews) return;
+  sheet.previews = true;
+  const p = syntheticPresses(7, now(), true);
+  const s = derive(p, now(), []);
+  document.querySelectorAll('.tile-art').forEach((el) => { el.innerHTML = renderThemePreview(el.dataset.theme, s); });
+}
 
 function renderSheet() {
-  const w = state.worlds[sheet.id];
-  if (!w) return;
   const t = now();
-  const log = logOf(w);
-  const active = currentFrequency(log, t);
   document.querySelectorAll('#sheet-kind input').forEach((r) => { r.checked = r.value === sheet.kind; });
   $('sheet-count').textContent = String(sheet.n);
   $('sheet-count-word').textContent = countWord(sheet.kind);
   const limits = { day: [1, 3], week: [1, 6], days: [2, 14] }[sheet.kind];
   $('sheet-minus').disabled = sheet.n <= limits[0];
   $('sheet-plus').disabled = sheet.n >= limits[1];
-  const same = sheet.kind === active.kind && sheet.n === active.n;
+  if (sheet.mode === 'create') {
+    sheet.el.dataset.world = sheet.theme;
+    document.querySelectorAll('#sheet-themes input').forEach((r) => { r.checked = r.value === sheet.theme; });
+    $('sheet-name-label').textContent = WORLDS[sheet.theme].naming.prompt;
+    $('sheet-save').textContent = WORLDS[sheet.theme].naming.button;
+    $('sheet-start').textContent = 'Starts today.';
+    return;
+  }
+  const w = habitOf(sheet.id);
+  if (!w) return;
+  const log = logOf(w);
+  const cur = currentFrequency(log, t);
+  const same = sheet.kind === cur.kind && sheet.n === cur.n;
   const pending = pendingChange(log, t);
   $('sheet-start').textContent = startLine(effectiveFrom(log, w.presses, t), gameDay(t), same, !!pending);
   $('sheet-pending').hidden = !pending;
   $('sheet-pending').textContent = pendingLine(pending, gameDay(t));
 }
 
-function openSheet(id) {
-  const w = state.worlds[id];
+function showSheet(opener) {
+  sheet.opener = opener || null;
+  sheet.el.classList.toggle('full', sheet.full);
+  sheet.el.hidden = false;
+}
+
+/** Opens the create sheet, or the cap note when 12 habits exist. `full` is the empty state: no Cancel, no way out but Start. */
+function openCreate(full, opener) {
+  sheet.full = !!full;
+  sheet.busy = false;
+  $('sheet-save').disabled = false;
+  if (state.habits.length >= MAX_HABITS) {
+    setMode('cap');
+    $('sheet-cap-text').textContent = `You're keeping ${MAX_HABITS} habits, the most Habit Worlds holds. Remove one in its settings to make room.`;
+    sheet.el.dataset.world = habitOf(active).theme;
+    showSheet(opener);
+    $('sheet-cap-close').focus();
+    return;
+  }
+  fillPreviews();
+  Object.assign(sheet, { id: null, theme: defaultTheme(state.habits), kind: 'day', n: 1, shown: { kind: 'day', n: 1 } });
+  setMode('create');
+  $('sheet-name').value = '';
+  $('sheet-name-error').hidden = true;
+  renderSheet();
+  showSheet(opener);
+  $('sheet-name').focus();
+}
+
+function openEdit(id, opener) {
+  const w = habitOf(id);
   if (!w) return;
   const t = now();
   const log = logOf(w);
   const shown = pendingChange(log, t) || currentFrequency(log, t);
-  Object.assign(sheet, { id, kind: shown.kind, n: shown.n, shown: { kind: shown.kind, n: shown.n }, opener: ui[id].gear });
-  sheet.el.dataset.world = id;
+  sheet.full = false;
+  Object.assign(sheet, { id, kind: shown.kind, n: shown.n, shown: { kind: shown.kind, n: shown.n } });
+  sheet.el.dataset.world = w.theme;
+  setMode('edit');
+  $('sheet-name-label').textContent = 'Habit name';
   $('sheet-name').value = w.habit;
   $('sheet-name-error').hidden = true;
   renderSheet();
-  sheet.el.hidden = false;
+  showSheet(opener);
   $('sheet-name').focus();
 }
 
 function closeSheet() {
-  if (sheet.el.hidden) return;
+  if (sheet.el.hidden || sheet.full) return; // the empty state has no way out but Start
   sheet.el.hidden = true;
-  if (sheet.opener) sheet.opener.focus();
+  if (sheet.opener && sheet.opener.isConnected) sheet.opener.focus();
+}
+
+function submitSheet() {
+  const name = cleanHabitName($('sheet-name').value);
+  $('sheet-name-error').textContent = sheet.mode === 'create' ? WORLDS[sheet.theme].naming.error : 'Give your habit a name.';
+  $('sheet-name-error').hidden = !!name;
+  if (!name) { $('sheet-name').focus(); return; }
+  if (sheet.mode === 'create') {
+    if (sheet.busy) return;
+    const made = createHabit(state.habits, { theme: sheet.theme, name, frequency: { kind: sheet.kind, n: sheet.n }, now: now(), rand });
+    if (!made) return;
+    sheet.busy = true; // a double tap creates one habit
+    $('sheet-save').disabled = true;
+    state.habits = made.habits;
+    $('save-note').hidden = addHabit(state, made.habit);
+    sheet.full = false;
+    sheet.el.hidden = true;
+    active = made.habit.id;
+    render();
+    goTo(made.habit.id, true);
+    return;
+  }
+  const w = habitOf(sheet.id);
+  if (!w) return;
+  w.habit = name.slice(0, 40);
+  w.frequencyLog = scheduleChange(logOf(w), { kind: sheet.kind, n: sheet.n }, w.presses, now());
+  persist(sheet.id);
+  closeSheet();
+  render();
+}
+
+function confirmDelete() {
+  const id = sheet.id;
+  const w = habitOf(id);
+  if (!w) return;
+  const { habits, next } = removeHabit(state.habits, id);
+  $('save-note').hidden = deleteHabit(state, id);
+  state.habits = habits;
+  const box = $('milestone');
+  if (box.dataset.habit === id) { clearTimeout(milestoneTimer); box.hidden = true; box.classList.remove('out'); }
+  sheet.el.hidden = true;
+  active = next;
+  render();
+  if (next) goTo(next, false);
 }
 
 function wireSheet() {
@@ -337,23 +470,27 @@ function wireSheet() {
     sheet.n = r.value === sheet.shown.kind ? sheet.shown.n : defaultCount(r.value);
     renderSheet();
   }));
+  document.querySelectorAll('#sheet-themes input').forEach((r) => r.addEventListener('change', () => { sheet.theme = r.value; renderSheet(); }));
   $('sheet-minus').addEventListener('click', () => { sheet.n = clampCount(sheet.kind, sheet.n - 1); renderSheet(); });
   $('sheet-plus').addEventListener('click', () => { sheet.n = clampCount(sheet.kind, sheet.n + 1); renderSheet(); });
   $('sheet-close').addEventListener('click', closeSheet);
-  sheet.el.addEventListener('click', (e) => { if (e.target === sheet.el) closeSheet(); });
-  $('sheet-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const w = state.worlds[sheet.id];
+  $('sheet-cap-close').addEventListener('click', closeSheet);
+  $('sheet-delete').addEventListener('click', () => {
+    const w = habitOf(sheet.id);
     if (!w) return;
-    const name = cleanHabitName($('sheet-name').value);
-    $('sheet-name-error').hidden = !!name;
-    if (!name) { $('sheet-name').focus(); return; }
-    w.habit = name;
-    w.frequencyLog = scheduleChange(logOf(w), { kind: sheet.kind, n: sheet.n }, w.presses, now());
-    persist(sheet.id);
-    closeSheet();
-    render();
+    setMode('confirm');
+    $('sheet-confirm-text').textContent = deleteCopy(w, derive(w.presses, now(), logOf(w)));
+    $('sheet-keep').focus();
   });
+  $('sheet-keep').addEventListener('click', () => { openEdit(sheet.id, sheet.opener); });
+  $('sheet-delete-go').addEventListener('click', confirmDelete);
+  // Outside tap closes, except while a new habit has a name typed (a stray tap must not lose it).
+  sheet.el.addEventListener('click', (e) => {
+    if (e.target !== sheet.el) return;
+    if (sheet.mode === 'create' && $('sheet-name').value.trim()) return;
+    closeSheet();
+  });
+  $('sheet-form').addEventListener('submit', (e) => { e.preventDefault(); submitSheet(); });
   // Escape closes; Tab stays inside the sheet.
   document.addEventListener('keydown', (e) => {
     if (sheet.el.hidden) return;
@@ -372,34 +509,29 @@ function wireSheet() {
 function wireWorlds() {
   const row = $('worlds');
   let queued = false;
-  let settleUntil = 0; // ignore scroll-derived updates while a dot-click scroll settles
   row.addEventListener('scroll', () => {
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
-      if (Date.now() < settleUntil) return;
-      const i = Math.min(WORLD_IDS.length - 1, Math.max(0, Math.round(Math.abs(row.scrollLeft) / (row.clientWidth || 1))));
-      if (WORLD_IDS[i] !== active) { active = WORLD_IDS[i]; renderDots(); renderDevInfo(); }
+      if (Date.now() < settleUntil || !state.habits.length) return;
+      const i = Math.min(state.habits.length - 1, Math.max(0, Math.round(Math.abs(row.scrollLeft) / (row.clientWidth || 1))));
+      if (state.habits[i].id !== active) { active = state.habits[i].id; refreshNear(); renderDots(); renderDevInfo(); }
     });
   }, { passive: true });
-  document.querySelectorAll('.dot').forEach((d) => d.addEventListener('click', () => {
-    const i = WORLD_IDS.indexOf(d.dataset.dot);
-    active = WORLD_IDS[i];
-    settleUntil = Date.now() + 600;
-    row.scrollTo({ left: i * row.clientWidth, behavior: 'smooth' });
-    renderDots();
-    renderDevInfo();
-  }));
+  $('dots').addEventListener('click', (e) => {
+    const d = e.target.closest('.dot');
+    if (d) goTo(d.dataset.id, true);
+  });
 }
 
 function wireDev() {
   if (!DEV) return;
-  const shift = (n) => { state.devOffsetDays += n; persist(active); ui[active].returnNote = null; render(); };
+  const shift = (n) => { state.devOffsetDays += n; if (active) persist(active); if (active) ui[active].returnNote = null; render(); };
   document.querySelectorAll('[data-shift]').forEach((b) => b.addEventListener('click', () => shift(Number(b.dataset.shift))));
   $('dev-shift-go').addEventListener('click', () => shift(parseInt($('dev-shift').value, 10) || 0));
   $('dev-streak-go').addEventListener('click', () => {
-    const w = state.worlds[active];
+    const w = habitOf(active);
     if (!w) return;
     const n = Math.min(10000, Math.max(0, parseInt($('dev-streak').value, 10) || 0));
     w.presses = syntheticPresses(n, now(), !$('dev-open').checked);
@@ -408,7 +540,7 @@ function wireDev() {
     persist(active); ui[active].returnNote = null; render();
   });
   const scrub = (n) => {
-    const w = state.worlds[active];
+    const w = habitOf(active);
     if (!w) return;
     const day = Math.min(MAX_DAY, Math.max(0, parseInt(n, 10) || 0));
     w.presses = syntheticPresses(day, now(), true);
@@ -417,56 +549,51 @@ function wireDev() {
     persist(active);
     render();
   };
-  const preview = (fx) => { ui[active].fx = fx; renderWorld(active); };
+  const preview = (fx) => { if (!habitOf(active)) return; ui[active].fx = fx; renderWorld(active); };
   let decayStep = 0;
   $('dev-day').addEventListener('input', () => scrub($('dev-day').value));
   $('dev-anim-press').addEventListener('click', () => preview({ justPressed: true }));
   $('dev-anim-milestone').addEventListener('click', () => {
-    const w = state.worlds[active];
+    const w = habitOf(active);
     if (!w) return;
     const cur = derive(w.presses, now(), logOf(w)).streak;
     const m = MILESTONE_DAYS.find((d) => d >= cur) || MILESTONE_DAYS[0];
     if (m !== cur) scrub(m);
-    const after = derive(state.worlds[active].presses, now(), logOf(state.worlds[active]));
+    const after = derive(w.presses, now(), logOf(w));
     ui[active].fx = { justPressed: true, milestone: m };
     renderWorld(active);
-    showMilestone(active, WORLDS[active].stageNames[after.stageIndex], factForMilestone(active, m));
+    showMilestone(active, WORLDS[w.theme].stageNames[after.stageIndex], factForMilestone(w.theme, m));
   });
   $('dev-anim-decay').addEventListener('click', () => { decayStep = (decayStep % 5) + 1; preview({ decayMisses: decayStep }); });
   $('dev-anim-recovery').addEventListener('click', () => preview({ decayMisses: 3, relax: true }));
+  // Dev only: removes the active habit without the confirmation Delete asks for.
   $('dev-reset').addEventListener('click', () => {
-    state.worlds[active] = null;
-    ui[active].statsOpen = false;
-    ui[active].flip.classList.remove('flipped');
-    persist(active);
+    const id = active;
+    if (!habitOf(id)) return;
+    const { habits, next } = removeHabit(state.habits, id);
+    deleteHabit(state, id);
+    state.habits = habits;
+    active = next;
     render();
+    if (next) goTo(next, false);
   });
 }
 
-$('onboarding-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const name = cleanHabitName($('habit-input').value);
-  $('onboarding-error').hidden = !!name;
-  if (name) startWorld('garden', name);
-});
 // Pause every animation while the tab is hidden.
 document.addEventListener('visibilitychange', () => $('app').classList.toggle('paused', document.hidden));
 $('app').classList.toggle('paused', document.hidden);
-WORLD_IDS.forEach(wireSlide);
 wireWorlds();
 wireSheet();
 wireDev();
 render();
 setInterval(() => {
-  if (!state.worlds.garden || WORLD_IDS.some((id) => !ui[id].renameForm.hidden)) return;
-  for (const id of WORLD_IDS) {
-    const w = state.worlds[id];
-    if (!w) continue;
+  if (!state.habits.length || state.habits.some((h) => ui[h.id] && !ui[h.id].renameForm.hidden)) return;
+  for (const w of state.habits) {
     const t = now();
     const s = derive(w.presses, t, logOf(w));
     const prog = pressProgress(w.presses, t, logOf(w));
-    if (stateKey(s, prog) !== ui[id].lastKey) { render(); return; }
-    if (!prog.canPress) ui[id].cue.textContent = cueText(id, w, t);
+    if (stateKey(s, prog) !== ui[w.id].lastKey) { render(); return; }
+    if (!prog.canPress) ui[w.id].cue.textContent = cueText(w, t);
   }
 }, 30000);
 

@@ -305,7 +305,8 @@ export const BURST_AT = { garden: [150, 190], sky: [150, 110], creature: [150, 1
  * @param world 'garden' | 'sky'
  * @param draw map of element id to function(ctx) returning SVG markup
  * @param streak the Streak (day N)
- * @param opts { uid, justPressed, milestone, fromDay }
+ * @param opts { uid, seed, justPressed, milestone, fromDay }
+ *   seed (default: the world id) keys every element's generator.
  *   fromDay is the world day before the Press. When a Press adds several world days at once (a weekly habit),
  *   only the newest element plays the press animation and the other new ones fade in quietly ("grew-quiet").
  *   A Milestone crossed in the jump takes priority: its elements play the sequence, the rest fade in quietly.
@@ -313,6 +314,7 @@ export const BURST_AT = { garden: [150, 190], sky: [150, 110], creature: [150, 1
 export function renderLayers(world, draw, streak, opts = {}) {
   const day = dayFor(streak);
   const uid = opts.uid || world[0];
+  const seed = opts.seed || world; // the habit id seeds every element, so two habits of one theme differ; the legacy habits use the theme id
   const wrap = opts.wrap || {}; // layer -> class of a group that holds that layer's elements, so one rule can move them together
   const fromDay = opts.fromDay === undefined ? day - 1 : dayFor(opts.fromDay);
   const gained = day - fromDay;
@@ -331,13 +333,13 @@ export function renderLayers(world, draw, streak, opts = {}) {
     const fresh = animate && isNew && (multi ? ms === null && el.at === newest : true);
     const quiet = multi && animate && isNew && !fresh && !play;
     const cls = `el e-${el.id}${el.plant ? ' plant' : ''}${fresh ? ` fresh fresh-${el.kind}` : ''}${play ? ' ms-play' : ''}${quiet ? ' grew-quiet' : ''}`;
-    let body = draw[el.id]({ rng: rngFor(world, el.at, el.id), at: el.at, uid, day });
+    let body = draw[el.id]({ rng: rngFor(seed, el.at, el.id), at: el.at, uid, day });
     const off = (STILL[world] || {})[el.id];
     if (off) body = still(body, off);
     const amb = (AMBIENT[world] || {})[el.id];
     if (amb) {
       // Seeded rhythm: each element gets its own duration and phase, so neighbors never move in lockstep.
-      const ar = rngFor(world, el.at, `${el.id}:amb`);
+      const ar = rngFor(seed, el.at, `${el.id}:amb`);
       const t = r1(amb[1] * (0.9 + ar() * 0.25));
       const vars = `--t:${t}s;--d:${-r1(ar() * t)}s`;
       // A body that is one bare shape carries the loop itself, so it costs no extra node.
@@ -350,7 +352,7 @@ export function renderLayers(world, draw, streak, opts = {}) {
   shut();
   if (streak > MAX_DAY) {
     // Past day 100 the world stays as it is; one small seeded detail changes so it never feels frozen.
-    const rng = rngFor(world, Math.floor(streak), 'extra');
+    const rng = rngFor(seed, Math.floor(streak), 'extra');
     if (opts.extra) {
       out += `<g class="el e-extra" data-el="extra">${opts.extra({ rng, uid, streak: Math.floor(streak) })}</g>`;
     } else {
