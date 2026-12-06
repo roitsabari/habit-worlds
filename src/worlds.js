@@ -6,7 +6,7 @@ export const WORLD_IDS = ['garden', 'sky', 'creature'];
 // When the Button returns for a habit that is not once a day. Warm and plain, in every world.
 const FREQ_CUE = {
   tomorrow: 'Back tomorrow.',
-  week: 'Back next week.',
+  week: 'A fresh week begins on Sunday.',
   days: (n) => `Back in ${n} ${n === 1 ? 'day' : 'days'}.`,
 };
 

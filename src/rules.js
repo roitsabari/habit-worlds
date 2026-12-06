@@ -1,6 +1,6 @@
 // Pure rules for Habit Worlds. Nothing here reads the clock: `now` is always an argument.
 //
-// The engine works in periods. A period is one game day, one calendar week (Sunday 4am to Sunday 4am)
+// The engine works in periods. A period is one game day, one calendar week (always Sunday 4am to Sunday 4am, never stretched)
 // or a block of N game days. A habit that is once a day is simply a period of one day with a goal of one Press,
 // so the original daily rules are a special case of the same engine.
 
@@ -146,16 +146,14 @@ function periodAtPrepared(log, day) {
   let start = day;
   let end = day;
   let goal = rule.n;
+  let grace;
   if (rule.kind === 'week') {
-    // The first week after a change that starts mid-week is stretched to the end of the next full week.
-    const firstEnd = weekday(from) === 0 ? addDays(from, 6) : addDays(from, 13 - weekday(from));
-    if (day <= firstEnd) {
-      start = from;
-      end = firstEnd;
-    } else {
-      start = addDays(day, -weekday(day));
-      end = addDays(start, 6);
-    }
+    // A week is always Sunday 4am to the next Sunday 4am. No stretching: a rhythm that starts after Sunday
+    // (or is cut by a change) gets a shorter first week, and that week is a grace week.
+    const sunday = addDays(day, -weekday(day));
+    const saturday = addDays(sunday, 6);
+    start = from && from > sunday ? from : sunday;
+    end = saturday;
   } else if (rule.kind === 'days') {
     const idx = Math.floor(diffDays(from, day) / rule.n);
     start = addDays(from, idx * rule.n);
@@ -163,7 +161,10 @@ function periodAtPrepared(log, day) {
     goal = 1;
   }
   if (until && end >= until) end = addDays(until, -1);
-  return { kind: rule.kind, n: rule.n, goal, start, end, length: diffDays(start, end) + 1 };
+  if (rule.kind === 'week') grace = start !== addDays(day, -weekday(day)) || end !== addDays(start, 6 - weekday(start));
+  const out = { kind: rule.kind, n: rule.n, goal, start, end, length: diffDays(start, end) + 1 };
+  if (grace !== undefined) out.grace = grace;
+  return out;
 }
 
 /** The period that contains a game day: { kind, n, goal, start, end, length } (start and end are game days, inclusive). */
@@ -243,6 +244,7 @@ function replay(days, today, log) {
   let steps = 0;
   let world = 0;
   let misses = 0;
+  let weekMiss = false;
   let longest = 0;
   let i = 0;
   let d = days[0];
@@ -253,20 +255,31 @@ function replay(days, today, log) {
     const count = countIn(p, mine);
     const ended = p.end < today;
     const stepsBefore = steps;
-    if (count) {
+    const worldBefore = world;
+    // A full calendar week that ended short of its goal, partial or empty, resets steps and regresses one stage.
+    const unmetWeek = p.kind === 'week' && ended && !p.grace && count < p.goal;
+    if (unmetWeek) {
+      world = Math.min(worldBefore, regressedStreak(worldBefore)); // the week's own gain goes with it
+      steps = 0;
+      misses += 1;
+      weekMiss = true;
+    } else if (count) {
       world += Math.floor((p.length * count) / p.goal);
       misses = 0;
+      weekMiss = false;
       if (count >= p.goal) steps += 1;
-    } else if (ended) {
+    } else if (ended && p.kind !== 'week') {
       misses += 1;
+      weekMiss = false;
       if (misses % REGRESS_EVERY_MISSES === 0) {
         const was = world;
         world = Math.min(world, regressedStreak(world));
         steps = was > 0 ? Math.min(steps, Math.max(steps > 0 ? 1 : 0, Math.round((steps * world) / was))) : steps;
       }
     }
+    if (p.kind !== 'week') weekMiss = false;
     if (steps > longest) longest = steps;
-    periods.push({ ...p, days: mine, count, done: count >= p.goal, ended, rested: ended && !count, stepsBefore, steps, world, misses });
+    periods.push({ ...p, days: mine, count, done: count >= p.goal, ended, rested: p.kind === 'week' ? unmetWeek : ended && !count, stepsBefore, steps, world, misses, weekMiss });
     d = addDays(p.end, 1);
   }
   return periods;
@@ -353,7 +366,7 @@ export function derive(presses, now, log) {
     longestStreak: longest,
     misses: last.misses,
     dimmed: last.misses >= DIM_AFTER_MISSES,
-    regressed: last.misses >= REGRESS_EVERY_MISSES,
+    regressed: last.weekMiss || last.misses >= REGRESS_EVERY_MISSES,
     totalPresses: days.length,
     completionRate: denominator ? completed / denominator : 0,
     period: { kind: last.kind, n: last.n, goal: last.goal, count: last.count, start: last.start, end: last.end, done: last.done },
