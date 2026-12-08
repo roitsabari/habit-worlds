@@ -1,11 +1,12 @@
 import {
-  derive, history, press, pressProgress, milestonesCrossed, milestoneToCelebrate, cleanHabitName, syntheticPresses, msUntilNextBoundary,
+  derive, press, pressProgress, milestonesCrossed, milestoneToCelebrate, cleanHabitName, syntheticPresses, msUntilNextBoundary,
   scheduleChange, effectiveFrom, currentFrequency, pendingChange, gameDay, STAGES,
 } from './rules.js';
 import {
   frequencyLabel, unitLabel, stepWord, progressLine, backKind, defaultCount, clampCount, countWord, startLine, pendingLine,
 } from './frequency.js';
-import { renderProgress, progressSummary, streakCount } from './chart.js';
+import { streakCount } from './chart.js';
+import { buildStats, renderStatsHtml } from './stats.js';
 import { loadState, saveHabit, addHabit, deleteHabit } from './store.js';
 import { WORLDS, factForMilestone } from './worlds.js';
 import { decayFor, dayFor, MILESTONE_DAYS, MAX_DAY } from './scene.js';
@@ -89,16 +90,30 @@ function renderStats(id, s) {
   if (!u.statsOpen) {
     u.stats.replaceChildren();
     u.stats.setAttribute('aria-hidden', 'true');
+    u.statsHtml = '';
     return;
   }
   const w = habitOf(id);
-  const pct = `${Math.round(s.completionRate * 100)}%`;
-  const unit = unitLabel(s.frequency) ? ` <small class="unit">${unitLabel(s.frequency)}</small>` : '';
-  const hist = history(w.presses, now(), 84, logOf(w));
-  const chart = renderProgress(hist);
-  const progress = chart ? `<figure class="progress-wrap"><figcaption>Your progress</figcaption>${chart}<p class="soft chart-note">${progressSummary(hist)}</p></figure>` : '';
-  u.stats.innerHTML = `<div class="stats-body"><dl class="stats-list"><div><dt>Current streak</dt><dd>${s.steps}${unit}</dd></div><div><dt>Longest streak</dt><dd>${s.longestStreak}${unit}</dd></div><div><dt>Completion rate</dt><dd>${pct}</dd></div></dl>${progress}</div>`;
+  const html = renderStatsHtml(buildStats(w.presses, now(), logOf(w), { stageNames: WORLDS[w.theme].stageNames }));
   u.stats.setAttribute('aria-hidden', 'false');
+  if (html === u.statsHtml) return; // nothing changed: keep the scroll position and the selected mark
+  const top = u.stats.scrollTop;
+  u.stats.innerHTML = html;
+  u.statsHtml = html;
+  u.stats.scrollTop = top;
+  if (u.statsSel) selectMark(u, u.statsSel);
+}
+
+/** Shows one detail line for the tapped day or week; a second tap on the same mark clears nothing, it just stays. */
+function selectMark(u, key) {
+  const out = u.stats.querySelector('[data-detail-out]');
+  const el = [...u.stats.querySelectorAll('[data-key]')].find((e) => e.dataset.key === key);
+  if (!out || !el) { u.statsSel = null; return; }
+  u.stats.querySelectorAll('[data-key].sel').forEach((e) => { e.classList.remove('sel'); e.setAttribute('aria-pressed', 'false'); });
+  el.classList.add('sel');
+  el.setAttribute('aria-pressed', 'true');
+  out.textContent = el.dataset.detail;
+  u.statsSel = key;
 }
 
 // Changes whenever the Button, its progress line or its cue should be redrawn.
@@ -244,10 +259,17 @@ function setStats(id, open) {
   if (!w) return;
   u.statsOpen = open;
   u.flip.classList.toggle('flipped', open);
+  u.el.classList.toggle('stats-open', open);
   u.numbers.setAttribute('aria-pressed', String(open));
   if (open) {
+    u.statsSel = null;
+    u.statsHtml = '';
     renderStats(id, derive(w.presses, now(), logOf(w)));
+    u.stats.scrollTop = 0;
+    const back = u.stats.querySelector('[data-back]');
+    if (back) back.focus({ preventScroll: true });
   } else {
+    if (u.stats.contains(document.activeElement)) u.flip.focus({ preventScroll: true });
     setTimeout(() => { const h = habitOf(id); if (h && ui[id] && !u.statsOpen) renderStats(id, derive(h.presses, now(), logOf(h))); }, 650);
     u.stats.setAttribute('aria-hidden', 'true');
   }
@@ -259,9 +281,16 @@ function wireSlide(id) {
   u.gear.addEventListener('click', () => openEdit(id, u.gear));
   u.add.addEventListener('click', () => openCreate(false, u.add));
   u.numbers.addEventListener('click', () => setStats(id, !u.statsOpen));
-  u.flip.addEventListener('dblclick', () => setStats(id, !u.statsOpen));
+  // A double tap on a history mark only selects it; anywhere else on the world or the open layer it flips.
+  u.flip.addEventListener('dblclick', (e) => { if (e.target.closest('[data-key], [data-back], .st-cal, .st-rows, .st-detail')) return; setStats(id, !u.statsOpen); });
   u.flip.addEventListener('keydown', (e) => {
+    if (e.target !== u.flip) return; // Enter on a mark or the Back button belongs to that control
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStats(id, !u.statsOpen); }
+  });
+  u.stats.addEventListener('click', (e) => {
+    if (e.target.closest('[data-back]')) { setStats(id, false); return; }
+    const mark = e.target.closest('[data-key]');
+    if (mark) selectMark(u, mark.dataset.key);
   });
   u.name.addEventListener('click', () => {
     u.renameInput.value = habitOf(id).habit;
@@ -506,6 +535,17 @@ function wireSheet() {
   });
 }
 
+// Escape returns from the stats layer to the world, unless the sheet is open or a name is being typed.
+function wireStatsEscape() {
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !$('sheet').hidden) return;
+    const u = active && ui[active];
+    if (!u || !u.statsOpen || (e.target && e.target.closest && e.target.closest('input, textarea'))) return;
+    e.preventDefault();
+    setStats(active, false);
+  });
+}
+
 function wireWorlds() {
   const row = $('worlds');
   let queued = false;
@@ -584,6 +624,7 @@ document.addEventListener('visibilitychange', () => $('app').classList.toggle('p
 $('app').classList.toggle('paused', document.hidden);
 wireWorlds();
 wireSheet();
+wireStatsEscape();
 wireDev();
 render();
 setInterval(() => {

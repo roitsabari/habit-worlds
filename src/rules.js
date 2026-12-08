@@ -320,6 +320,29 @@ export function history(presses, now, days = 84, log) {
 }
 
 /**
+ * One entry per period, from the first Press to today, for the Stats View. Read-only facts from the same replay that
+ * `derive` and `history` use, so they cannot drift apart. Each entry is
+ * { start, end, kind, n, goal, count, days, done, rested, grace, current, steps, stepsBefore, world, worldBefore }:
+ * `days` are the game days with a Press, `rested` an ended period with a rested result, `grace` a weekly grace week,
+ * `current` the period that holds today (still open), `steps` and `world` the values at the end of the period.
+ */
+export function periodHistory(presses, now, log) {
+  const today = gameDay(now);
+  const list = upTo(presses, today).sort();
+  if (!list.length) return [];
+  let worldBefore = 0;
+  return replay(list, today, prep(log)).map((p) => {
+    const out = {
+      start: p.start, end: p.end, kind: p.kind, n: p.n, goal: p.goal, count: p.count, days: p.days,
+      done: p.done, rested: p.rested, grace: p.grace === true, current: !p.ended,
+      steps: p.steps, stepsBefore: p.stepsBefore, world: p.world, worldBefore,
+    };
+    worldBefore = p.world;
+    return out;
+  });
+}
+
+/**
  * Everything the UI needs, derived only from press history, the frequency log and `now`.
  * `streak` is the world day the art and Stages use. `steps` is the number shown to the user: completed periods.
  * For a once-a-day habit they are the same number.

@@ -1,8 +1,8 @@
 // Offline cache for the app shell. Bump CACHE when shipping new files.
-const CACHE = 'habit-worlds-v14';
+const CACHE = 'habit-worlds-v15';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'src/app.js', 'src/rules.js', 'src/storage.js', 'src/garden.js', 'src/sky.js', 'src/scene.js', 'src/ambient.js', 'src/garden-art.js', 'src/sky-art.js', 'src/creature.js', 'src/creature-art.js', 'src/worlds.js', 'src/chart.js', 'src/frequency.js', 'src/habits.js', 'src/store.js', 'src/variant.js', 'src/art.js',
+  'src/app.js', 'src/rules.js', 'src/storage.js', 'src/garden.js', 'src/sky.js', 'src/scene.js', 'src/ambient.js', 'src/garden-art.js', 'src/sky-art.js', 'src/creature.js', 'src/creature-art.js', 'src/worlds.js', 'src/chart.js', 'src/stats.js', 'src/frequency.js', 'src/habits.js', 'src/store.js', 'src/variant.js', 'src/art.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
