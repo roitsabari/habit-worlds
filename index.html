@@ -60,13 +60,18 @@
           <label for="sheet-name" id="sheet-name-label">Habit name</label>
           <input id="sheet-name" maxlength="40">
           <p id="sheet-name-error" class="error" role="alert" hidden>Give your habit a name.</p>
+          <fieldset class="seg" id="sheet-type">
+            <legend>What kind of habit</legend>
+            <label><input type="radio" name="type" value="do"><span>Do</span></label>
+            <label><input type="radio" name="type" value="avoid"><span>Avoid</span></label>
+          </fieldset>
           <fieldset class="seg" id="sheet-kind">
             <legend>How often</legend>
             <label><input type="radio" name="kind" value="day"><span>Daily</span></label>
             <label><input type="radio" name="kind" value="week"><span>Weekly</span></label>
             <label><input type="radio" name="kind" value="days"><span>Every N days</span></label>
           </fieldset>
-          <div class="stepper" role="group" aria-label="Count">
+          <div class="stepper" id="sheet-stepper" role="group" aria-label="Count">
             <button type="button" id="sheet-minus" aria-label="Fewer">&minus;</button>
             <output id="sheet-count" aria-live="polite">1</output>
             <button type="button" id="sheet-plus" aria-label="More">+</button>
@@ -74,6 +79,12 @@
           </div>
           <p id="sheet-start" class="soft sheet-start" aria-live="polite"></p>
           <p id="sheet-pending" class="soft sheet-start" hidden></p>
+          <div class="remind" id="sheet-remind-row" hidden>
+            <label for="sheet-remind-time">Reminder time</label>
+            <input type="time" id="sheet-remind-time" value="20:00">
+            <button type="button" id="sheet-remind" class="ghost">Add a daily reminder to my calendar</button>
+            <p id="sheet-remind-note" class="soft" role="status"></p>
+          </div>
           <div class="sheet-actions">
             <button type="button" id="sheet-close" class="ghost">Close</button>
             <button type="submit" class="primary" id="sheet-save">Save</button>

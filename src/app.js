@@ -1,6 +1,6 @@
 import {
   derive, press, pressProgress, milestonesCrossed, milestoneToCelebrate, cleanHabitName, syntheticPresses, msUntilNextBoundary,
-  scheduleChange, effectiveFrom, currentFrequency, pendingChange, gameDay, STAGES,
+  scheduleChange, effectiveFrom, currentFrequency, pendingChange, gameDay, addDays, settledThrough, STAGES,
 } from './rules.js';
 import {
   frequencyLabel, unitLabel, stepWord, progressLine, backKind, defaultCount, clampCount, countWord, startLine, pendingLine,
@@ -11,6 +11,9 @@ import { loadState, saveHabit, addHabit, deleteHabit } from './store.js';
 import { WORLDS, factForMilestone } from './worlds.js';
 import { decayFor, dayFor, MILESTONE_DAYS, MAX_DAY } from './scene.js';
 import { createHabit, removeHabit, deleteCopy, dotWindow, dotLabel, defaultTheme, MAX_HABITS } from './habits.js';
+import { applyLate, windowOpen } from './late.js';
+import { checkInTarget, checkInView, pressOn } from './avoid.js';
+import { buildIcs, defaultReminderTime, reminderFileName } from './reminder.js';
 import { renderHabitArt, renderThemePreview, habitTopColor, DEFAULT_TOP } from './art.js';
 
 const DEV = new URLSearchParams(location.search).get('dev') === '1';
@@ -59,6 +62,9 @@ function syncSlides() {
 }
 
 const logOf = (w) => w.frequencyLog || [];
+const isAvoid = (w) => w.type === 'avoid';
+const deriveOf = (w, t) => derive(w.presses, t, logOf(w), { type: w.type });
+const progOf = (w, t) => pressProgress(w.presses, t, logOf(w), { type: w.type });
 const now = () => new Date(Date.now() + (DEV ? state.devOffsetDays : 0) * DAY_MS);
 const persist = (id) => {
   const ok = saveHabit(state, id);
@@ -78,7 +84,8 @@ function restCue(theme, prog) {
 
 /** The line under the Button: quiet progress, then when it returns. Empty for an available once-a-day Button. */
 function cueText(w, t) {
-  const prog = pressProgress(w.presses, t, logOf(w));
+  if (isAvoid(w)) return checkInView(w.presses, t, w.habit).prompt;
+  const prog = progOf(w, t);
   const f = { kind: prog.kind, n: prog.n };
   const parts = [progressLine(f, prog.count)];
   if (!prog.canPress) parts.push(restCue(w.theme, prog));
@@ -94,7 +101,7 @@ function renderStats(id, s) {
     return;
   }
   const w = habitOf(id);
-  const html = renderStatsHtml(buildStats(w.presses, now(), logOf(w), { stageNames: WORLDS[w.theme].stageNames }));
+  const html = renderStatsHtml(buildStats(w.presses, now(), logOf(w), { stageNames: WORLDS[w.theme].stageNames, type: w.type, latePresses: w.latePresses || [] }));
   u.stats.setAttribute('aria-hidden', 'false');
   if (html === u.statsHtml) return; // nothing changed: keep the scroll position and the selected mark
   const top = u.stats.scrollTop;
@@ -102,6 +109,7 @@ function renderStats(id, s) {
   u.statsHtml = html;
   u.stats.scrollTop = top;
   if (u.statsSel) selectMark(u, u.statsSel);
+  else if (u.statsNote) { const out = u.stats.querySelector('[data-detail-out]'); if (out) out.textContent = u.statsNote; }
 }
 
 /** Shows one detail line for the tapped day or week; a second tap on the same mark clears nothing, it just stays. */
@@ -109,15 +117,23 @@ function selectMark(u, key) {
   const out = u.stats.querySelector('[data-detail-out]');
   const el = [...u.stats.querySelectorAll('[data-key]')].find((e) => e.dataset.key === key);
   if (!out || !el) { u.statsSel = null; return; }
+  if (key !== u.statsSel) u.statsNote = ''; // a note about a late log is said once, next to the day it fixed
+  const row = u.stats.querySelector('[data-late-row]');
+  if (row) row.hidden = el.dataset.late !== '1'; // the "Log yesterday" action belongs to yesterday's mark
   u.stats.querySelectorAll('[data-key].sel').forEach((e) => { e.classList.remove('sel'); e.setAttribute('aria-pressed', 'false'); });
   el.classList.add('sel');
   el.setAttribute('aria-pressed', 'true');
-  out.textContent = el.dataset.detail;
+  out.textContent = u.statsNote ? `${el.dataset.detail} ${u.statsNote}` : el.dataset.detail;
   u.statsSel = key;
 }
 
 // Changes whenever the Button, its progress line or its cue should be redrawn.
-const stateKey = (s, prog) => `${s.today}|${prog.count}|${prog.canPress}`;
+// It also changes when a late window closes or an Avoid check-in changes hands, so the stats and the Button stay current.
+const stateKey = (w, t) => {
+  const prog = progOf(w, t);
+  const target = isAvoid(w) ? checkInTarget(w.presses, t) : null;
+  return `${gameDay(t)}|${prog.count}|${prog.canPress}|${settledThrough(t, 'do')}|${windowOpen(t)}|${target ? target.kind : ''}`;
+};
 
 function renderWorld(id) {
   const u = ui[id];
@@ -125,9 +141,9 @@ function renderWorld(id) {
   const cfg = WORLDS[w.theme];
   u.name.hidden = !u.renameForm.hidden;
   const t = now();
-  const s = derive(w.presses, t, logOf(w));
-  const prog = pressProgress(w.presses, t, logOf(w));
-  u.lastKey = stateKey(s, prog);
+  const s = deriveOf(w, t);
+  const prog = progOf(w, t);
+  u.lastKey = stateKey(w, t);
   u.name.textContent = w.habit;
   const sc = streakCount(s.steps, unitLabel(s.frequency), stepWord(s.frequency, s.steps));
   u.streak.hidden = !sc;
@@ -145,9 +161,13 @@ function renderWorld(id) {
     u.art.replaceChildren();
   }
   u.flip.setAttribute('aria-label', `${cfg.ariaPeek}. Double tap or press Enter to peek at your numbers.`);
-  u.message.textContent = (u.returnNote && s.pressedToday) ? u.returnNote : cfg.welcome(s);
-  const available = prog.canPress;
-  u.press.textContent = available ? 'I did it today' : 'Resting';
+  // An Avoid check-in presses yesterday, so for Avoid "answered" counts as pressed for the world's message.
+  const answered = s.pressedToday || (isAvoid(w) && w.presses.includes(addDays(s.today, -1)));
+  u.message.textContent = (u.returnNote && answered) ? u.returnNote : cfg.welcome(answered === s.pressedToday ? s : { ...s, pressedToday: true });
+  let available = prog.canPress;
+  let label = available ? 'I did it today' : 'Resting';
+  if (isAvoid(w)) { const v = checkInView(w.presses, t, w.habit); available = v.available; label = v.label; }
+  u.press.textContent = label;
   u.press.setAttribute('aria-disabled', String(!available));
   u.cue.textContent = cueText(w, t);
   u.numbers.setAttribute('aria-pressed', String(u.statsOpen));
@@ -185,7 +205,7 @@ function relaxDecay(u, s) {
 // Browser chrome (status bar) takes the active habit's sky color, tinted like its world.
 function renderThemeColor() {
   const w = habitOf(active);
-  const color = w ? habitTopColor(w, derive(w.presses, now(), logOf(w))) : DEFAULT_TOP.garden;
+  const color = w ? habitTopColor(w, deriveOf(w, now())) : DEFAULT_TOP.garden;
   document.querySelector('meta[name="theme-color"]').setAttribute('content', color);
 }
 
@@ -194,7 +214,7 @@ function renderDevInfo() {
   const w = habitOf(active);
   $('dev-world').textContent = w ? `${WORLDS[w.theme].label}: ${w.habit}` : 'none';
   if (!w) { $('dev-info').textContent = 'no habits'; return; }
-  const s = derive(w.presses, now(), logOf(w));
+  const s = deriveOf(w, now());
   $('dev-day').value = String(dayFor(s.streak));
   $('dev-day-out').textContent = String(s.streak);
   $('dev-info').textContent = `${s.today} | ${frequencyLabel(s.frequency)} | world day ${s.streak} | steps ${s.steps} | ${WORLDS[w.theme].stageNames[s.stageIndex]} | rested ${s.misses}`;
@@ -239,10 +259,11 @@ function onPress(id) {
   if (!w) return;
   const t = now();
   const log = logOf(w);
-  if (!pressProgress(w.presses, t, log).canPress) return;
-  const before = derive(w.presses, t, log);
-  w.presses = press(w.presses, t, log);
-  const after = derive(w.presses, t, log);
+  let target = null; // an Avoid check-in presses yesterday (the morning ritual) or today (from 20:00), a live Press either way
+  if (isAvoid(w)) { target = checkInTarget(w.presses, t); if (!target) return; } else if (!progOf(w, t).canPress) return;
+  const before = deriveOf(w, t);
+  w.presses = target ? pressOn(w.presses, target.day) : press(w.presses, t, log);
+  const after = deriveOf(w, t);
   ui[id].returnNote = before.dimmed ? WORLDS[w.theme].returnNote(before.regressed) : null;
   // A Press can add several world days at once. The highest unseen Milestone it crossed plays; every crossed one is marked seen.
   const m = milestoneToCelebrate(before, after, w.seenMilestones);
@@ -251,6 +272,30 @@ function onPress(id) {
   if (m !== null) showMilestone(id, WORLDS[w.theme].stageNames[STAGES.findIndex((st) => st.at === m)], factForMilestone(w.theme, m)); // the stage of the milestone shown
   persist(id);
   render();
+}
+
+/**
+ * A late log for yesterday from the stats layer. It is a normal Press for the rules, so it keeps the streak and advances the
+ * world, but it plays no press animation and no overlay: milestones it crosses are marked seen quietly and named in the detail line.
+ */
+function onLate(id) {
+  const w = habitOf(id);
+  if (!w) return;
+  const t = now();
+  const res = applyLate(w.presses, w.latePresses || [], t, logOf(w), w.type);
+  if (!res) { renderStats(id, deriveOf(w, t)); return; } // the window closed or the quota is used: refresh so the stale action goes
+  const before = deriveOf(w, t);
+  w.presses = res.presses;
+  w.latePresses = res.latePresses;
+  const after = deriveOf(w, t);
+  const crossed = milestonesCrossed(before, after);
+  for (const c of crossed) if (!w.seenMilestones.includes(c)) w.seenMilestones.push(c);
+  const u = ui[id];
+  u.statsNote = crossed.length ? `Yesterday took your world to ${WORLDS[w.theme].stageNames[STAGES.findIndex((st) => st.at === crossed[crossed.length - 1])]}.` : '';
+  persist(id);
+  render(); // no `fx`: nothing animates
+  const sel = u.stats.querySelector('[data-key].sel') || u.stats.querySelector('[data-back]');
+  if (sel) sel.focus({ preventScroll: true });
 }
 
 function setStats(id, open) {
@@ -263,14 +308,15 @@ function setStats(id, open) {
   u.numbers.setAttribute('aria-pressed', String(open));
   if (open) {
     u.statsSel = null;
+    u.statsNote = '';
     u.statsHtml = '';
-    renderStats(id, derive(w.presses, now(), logOf(w)));
+    renderStats(id, deriveOf(w, now()));
     u.stats.scrollTop = 0;
     const back = u.stats.querySelector('[data-back]');
     if (back) back.focus({ preventScroll: true });
   } else {
     if (u.stats.contains(document.activeElement)) u.flip.focus({ preventScroll: true });
-    setTimeout(() => { const h = habitOf(id); if (h && ui[id] && !u.statsOpen) renderStats(id, derive(h.presses, now(), logOf(h))); }, 650);
+    setTimeout(() => { const h = habitOf(id); if (h && ui[id] && !u.statsOpen) renderStats(id, deriveOf(h, now())); }, 650);
     u.stats.setAttribute('aria-hidden', 'true');
   }
 }
@@ -282,13 +328,14 @@ function wireSlide(id) {
   u.add.addEventListener('click', () => openCreate(false, u.add));
   u.numbers.addEventListener('click', () => setStats(id, !u.statsOpen));
   // A double tap on a history mark only selects it; anywhere else on the world or the open layer it flips.
-  u.flip.addEventListener('dblclick', (e) => { if (e.target.closest('[data-key], [data-back], .st-cal, .st-rows, .st-detail')) return; setStats(id, !u.statsOpen); });
+  u.flip.addEventListener('dblclick', (e) => { if (e.target.closest('[data-key], [data-back], .st-cal, .st-rows, .st-detail, .st-late, .st-yday')) return; setStats(id, !u.statsOpen); });
   u.flip.addEventListener('keydown', (e) => {
     if (e.target !== u.flip) return; // Enter on a mark or the Back button belongs to that control
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStats(id, !u.statsOpen); }
   });
   u.stats.addEventListener('click', (e) => {
     if (e.target.closest('[data-back]')) { setStats(id, false); return; }
+    if (e.target.closest('[data-late-go]')) { onLate(id); return; }
     const mark = e.target.closest('[data-key]');
     if (mark) selectMark(u, mark.dataset.key);
   });
@@ -346,7 +393,7 @@ function goTo(id, smooth) {
 }
 
 // One bottom sheet serves four states: create (theme, name, frequency), edit (name, frequency, Delete), confirm Delete and the cap note.
-const sheet = { el: $('sheet'), mode: null, id: null, theme: 'garden', kind: 'day', n: 1, shown: { kind: 'day', n: 1 }, opener: null, busy: false, full: false, previews: false };
+const sheet = { el: $('sheet'), mode: null, id: null, theme: 'garden', type: 'do', remindTouched: false, kind: 'day', n: 1, shown: { kind: 'day', n: 1 }, opener: null, busy: false, full: false, previews: false };
 const SHEET_PANELS = { create: 'sheet-form', edit: 'sheet-form', confirm: 'sheet-confirm', cap: 'sheet-cap' };
 
 function setMode(mode) {
@@ -356,6 +403,7 @@ function setMode(mode) {
   $('sheet-themes').hidden = !create;
   $('sheet-delete').hidden = mode !== 'edit';
   $('sheet-pending').hidden = create;
+  $('sheet-remind-row').hidden = create; // the reminder belongs to an existing habit
   $('sheet-save').textContent = create ? 'Start' : 'Save';
   $('sheet-close').textContent = create ? 'Cancel' : 'Close';
   $('sheet-title').textContent = { create: sheet.full ? 'Start a habit' : 'New habit', edit: 'Habit settings', confirm: 'Delete this habit', cap: 'New habit' }[mode];
@@ -371,6 +419,10 @@ function fillPreviews() {
 
 function renderSheet() {
   const t = now();
+  const avoid = sheet.type === 'avoid';
+  document.querySelectorAll('#sheet-type input').forEach((r) => { r.checked = r.value === sheet.type; });
+  $('sheet-kind').hidden = avoid; // Avoid is once a day, so "How often" is hidden
+  $('sheet-stepper').hidden = avoid;
   document.querySelectorAll('#sheet-kind input').forEach((r) => { r.checked = r.value === sheet.kind; });
   $('sheet-count').textContent = String(sheet.n);
   $('sheet-count-word').textContent = countWord(sheet.kind);
@@ -416,7 +468,7 @@ function openCreate(full, opener) {
     return;
   }
   fillPreviews();
-  Object.assign(sheet, { id: null, theme: defaultTheme(state.habits), kind: 'day', n: 1, shown: { kind: 'day', n: 1 } });
+  Object.assign(sheet, { id: null, theme: defaultTheme(state.habits), type: 'do', keep: null, kind: 'day', n: 1, shown: { kind: 'day', n: 1 } });
   setMode('create');
   $('sheet-name').value = '';
   $('sheet-name-error').hidden = true;
@@ -432,7 +484,9 @@ function openEdit(id, opener) {
   const log = logOf(w);
   const shown = pendingChange(log, t) || currentFrequency(log, t);
   sheet.full = false;
-  Object.assign(sheet, { id, kind: shown.kind, n: shown.n, shown: { kind: shown.kind, n: shown.n } });
+  Object.assign(sheet, { id, type: isAvoid(w) ? 'avoid' : 'do', kind: shown.kind, n: shown.n, shown: { kind: shown.kind, n: shown.n }, remindTouched: false, keep: null });
+  $('sheet-remind-time').value = defaultReminderTime(sheet.type);
+  $('sheet-remind-note').textContent = '';
   sheet.el.dataset.world = w.theme;
   setMode('edit');
   $('sheet-name-label').textContent = 'Habit name';
@@ -456,7 +510,7 @@ function submitSheet() {
   if (!name) { $('sheet-name').focus(); return; }
   if (sheet.mode === 'create') {
     if (sheet.busy) return;
-    const made = createHabit(state.habits, { theme: sheet.theme, name, frequency: { kind: sheet.kind, n: sheet.n }, now: now(), rand });
+    const made = createHabit(state.habits, { theme: sheet.theme, name, frequency: { kind: sheet.kind, n: sheet.n }, type: sheet.type, now: now(), rand });
     if (!made) return;
     sheet.busy = true; // a double tap creates one habit
     $('sheet-save').disabled = true;
@@ -472,6 +526,7 @@ function submitSheet() {
   const w = habitOf(sheet.id);
   if (!w) return;
   w.habit = name.slice(0, 40);
+  if (sheet.type === 'avoid') w.type = 'avoid'; else delete w.type; // history is kept either way; Do is stored as no type
   w.frequencyLog = scheduleChange(logOf(w), { kind: sheet.kind, n: sheet.n }, w.presses, now());
   persist(sheet.id);
   closeSheet();
@@ -494,6 +549,28 @@ function confirmDelete() {
 }
 
 function wireSheet() {
+  document.querySelectorAll('#sheet-type input').forEach((r) => r.addEventListener('change', () => {
+    sheet.type = r.value;
+    if (r.value === 'avoid') { sheet.keep = { kind: sheet.kind, n: sheet.n }; sheet.kind = 'day'; sheet.n = 1; } else { const k = sheet.keep || sheet.shown; sheet.kind = k.kind; sheet.n = k.n; sheet.keep = null; }
+    if (!sheet.remindTouched) $('sheet-remind-time').value = defaultReminderTime(sheet.type);
+    renderSheet();
+  }));
+  $('sheet-remind-time').addEventListener('input', () => { sheet.remindTouched = true; });
+  // Downloads one local .ics file. Nothing is stored or sent; the calendar app takes it from there.
+  $('sheet-remind').addEventListener('click', () => {
+    const w = habitOf(sheet.id);
+    if (!w) return;
+    const ics = buildIcs({ id: w.id, name: w.habit, time: $('sheet-remind-time').value, type: sheet.type, now: new Date(), url: location.href.split(/[?#]/)[0] });
+    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = reminderFileName(w.id);
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    $('sheet-remind-note').textContent = 'Your reminder file is ready. Open it to add the reminder to your calendar.';
+  });
   document.querySelectorAll('#sheet-kind input').forEach((r) => r.addEventListener('change', () => {
     sheet.kind = r.value;
     sheet.n = r.value === sheet.shown.kind ? sheet.shown.n : defaultCount(r.value);
@@ -508,7 +585,7 @@ function wireSheet() {
     const w = habitOf(sheet.id);
     if (!w) return;
     setMode('confirm');
-    $('sheet-confirm-text').textContent = deleteCopy(w, derive(w.presses, now(), logOf(w)));
+    $('sheet-confirm-text').textContent = deleteCopy(w, deriveOf(w, now()));
     $('sheet-keep').focus();
   });
   $('sheet-keep').addEventListener('click', () => { openEdit(sheet.id, sheet.opener); });
@@ -576,6 +653,7 @@ function wireDev() {
     const n = Math.min(10000, Math.max(0, parseInt($('dev-streak').value, 10) || 0));
     w.presses = syntheticPresses(n, now(), !$('dev-open').checked);
     delete w.frequencyLog; // synthetic presses are daily, so the dev control returns the habit to once a day
+    delete w.latePresses;
     w.seenMilestones = w.seenMilestones.filter((m) => m <= n);
     persist(active); ui[active].returnNote = null; render();
   });
@@ -585,6 +663,7 @@ function wireDev() {
     const day = Math.min(MAX_DAY, Math.max(0, parseInt(n, 10) || 0));
     w.presses = syntheticPresses(day, now(), true);
     delete w.frequencyLog; // the scrubber shows world days, which only match daily Presses
+    delete w.latePresses;
     ui[active].returnNote = null;
     persist(active);
     render();
@@ -596,10 +675,10 @@ function wireDev() {
   $('dev-anim-milestone').addEventListener('click', () => {
     const w = habitOf(active);
     if (!w) return;
-    const cur = derive(w.presses, now(), logOf(w)).streak;
+    const cur = deriveOf(w, now()).streak;
     const m = MILESTONE_DAYS.find((d) => d >= cur) || MILESTONE_DAYS[0];
     if (m !== cur) scrub(m);
-    const after = derive(w.presses, now(), logOf(w));
+    const after = deriveOf(w, now());
     ui[active].fx = { justPressed: true, milestone: m };
     renderWorld(active);
     showMilestone(active, WORLDS[w.theme].stageNames[after.stageIndex], factForMilestone(w.theme, m));
@@ -631,10 +710,9 @@ setInterval(() => {
   if (!state.habits.length || state.habits.some((h) => ui[h.id] && !ui[h.id].renameForm.hidden)) return;
   for (const w of state.habits) {
     const t = now();
-    const s = derive(w.presses, t, logOf(w));
-    const prog = pressProgress(w.presses, t, logOf(w));
-    if (stateKey(s, prog) !== ui[w.id].lastKey) { render(); return; }
-    if (!prog.canPress) ui[w.id].cue.textContent = cueText(w, t);
+    const prog = progOf(w, t);
+    if (stateKey(w, t) !== ui[w.id].lastKey) { render(); return; }
+    if (isAvoid(w) || !prog.canPress) ui[w.id].cue.textContent = cueText(w, t);
   }
 }, 30000);
 

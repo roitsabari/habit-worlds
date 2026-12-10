@@ -1,5 +1,6 @@
 // Browser-local persistence for habits (v3). Corrupt or missing data never throws.
-// v3 shape: { habits: [ { id, theme, habit, presses, seenMilestones, frequencyLog? } ], devOffsetDays }. List order is swipe order.
+// v3 shape: { habits: [ { id, theme, habit, presses, seenMilestones, frequencyLog?, type?, latePresses? } ], devOffsetDays }. List order is swipe order.
+// `type` is written only for 'avoid' (no type means Do) and `latePresses` only when non-empty, so an old habit is stored exactly as before.
 // Each record keeps the fields a v2 world had, byte for byte, and adds `id` and `theme`.
 // When v3 is readable it wins entirely (even with no habits), so a deleted habit never returns from an older key.
 // When it is missing or unreadable the legacy v1/v2 data is imported (storage.js) and v3 is written once.
@@ -7,6 +8,7 @@
 import { loadState as loadLegacy, sanitizeWorld, STORAGE_KEY_V1, STORAGE_KEY_V2 } from './storage.js';
 import { WORLD_IDS } from './worlds.js';
 import { MAX_HABITS, isTheme } from './habits.js';
+import { sanitizeLatePresses } from './late.js';
 
 export const STORAGE_KEY_V3 = 'habit-worlds-v3';
 
@@ -24,7 +26,12 @@ export const emptyState = () => ({ habits: [], devOffsetDays: 0 });
 export function sanitizeHabit(h) {
   if (!h || typeof h !== 'object' || typeof h.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(h.id) || !isTheme(h.theme)) return null;
   const w = sanitizeWorld(h);
-  return w ? { id: h.id, theme: h.theme, ...w } : null;
+  if (!w) return null;
+  const out = { id: h.id, theme: h.theme, ...w };
+  if (h.type === 'avoid') out.type = 'avoid';
+  const late = sanitizeLatePresses(h.latePresses, w.presses);
+  if (late.length) out.latePresses = late;
+  return out;
 }
 
 function sanitizeList(list) {
@@ -54,6 +61,8 @@ function readV3(store) {
 const record = (h) => {
   const out = { id: h.id, theme: h.theme, habit: h.habit, presses: h.presses, seenMilestones: h.seenMilestones };
   if (Array.isArray(h.frequencyLog) && h.frequencyLog.length) out.frequencyLog = h.frequencyLog;
+  if (h.type === 'avoid') out.type = 'avoid';
+  if (Array.isArray(h.latePresses) && h.latePresses.length) out.latePresses = h.latePresses;
   return out;
 };
 

@@ -7,6 +7,7 @@ import {
   STAGES, DAY_BOUNDARY_HOUR, REGRESS_EVERY_MISSES,
 } from './rules.js';
 import { stepWord, frequencyLabel } from './frequency.js';
+import { lateStatus, quotaLine, CLOSED_LINE } from './late.js';
 
 /** History reaches back at most this many calendar weeks (the current one included). */
 export const HISTORY_WEEKS = 26;
@@ -107,23 +108,42 @@ function journey(s, names) {
   return out;
 }
 
-function dayDetail(h, p, today, names) {
+/**
+ * The story of one day. `ctx` is only set for a late day (`late`) and for yesterday (`yesterday`: the late status, `avoid`),
+ * so every other day reads exactly as before.
+ */
+function dayDetail(h, p, today, names, ctx = {}) {
   const when = h.day === today ? `${fmtDay(h.day)} (today)` : fmtDay(h.day);
+  const st = ctx.yesterday;
+  const closed = st && st.reason === 'closed' ? ` ${CLOSED_LINE}` : '';
+  const openNote = st && st.open && !ctx.avoid ? (st.reason === 'quota' ? ` ${quotaLine(0)}` : ' Open until 12:00.') : '';
   if (h.pressed) {
     const all = p.goal > 1 ? `All ${p.goal} presses done. ` : 'Pressed. ';
-    return `${when} · ${all}Streak was ${plural(p.steps, 'day', 'days')}.`;
+    return `${when} · ${ctx.late ? 'Logged late. ' : ''}${all}Streak was ${plural(p.steps, 'day', 'days')}.`;
   }
-  if (h.partial) return `${when} · Partly done: ${p.count} of ${p.goal} presses. A full set counts toward your streak.`;
+  if (h.partial) return `${when} · Partly done: ${p.count} of ${p.goal} presses. A full set counts toward your streak.${openNote}${closed}`;
   if (h.resting) {
     const back = stepBack(p, names);
-    return back
+    return (back
       ? `${when} · A rested day. After ${REGRESS_EVERY_MISSES} rested days in a row ${back}. Your longest streak stays.`
-      : `${when} · A rested day. Your world kept your place.`;
+      : `${when} · A rested day. Your world kept your place.`) + closed;
+  }
+  if (h.day !== today && st) {
+    if (ctx.avoid) return `${when} · Waiting for your check-in.`;
+    return `${when} ·${openNote || ' Still open.'}`;
   }
   return `${when} · Today is open. One press keeps your world growing.`;
 }
 
-function periodDetail(p, names) {
+const lateIn = (p, lateSet) => new Set(p.days.filter((d) => lateSet.has(d))).size;
+
+function periodDetail(p, names, lateSet = new Set()) {
+  const n = lateIn(p, lateSet);
+  const tail = n ? ` ${n === 1 ? 'One day was' : `${n} days were`} logged late.` : '';
+  return periodDetailBase(p, names) + tail;
+}
+
+function periodDetailBase(p, names) {
   const label = rangeLabel(p.start, p.end);
   const unit = p.kind === 'week' ? 'week' : 'block';
   const word = stepWord({ kind: p.kind, n: p.n }, p.steps);
@@ -136,31 +156,33 @@ function periodDetail(p, names) {
       : `${head} \u00b7 This block is open. One press finishes it.`;
   }
   if (p.done) return `${head} \u00b7 ${p.kind === 'week' ? 'Completed' : 'Done'}${p.grace ? ' in your grace week' : ''}. Streak was ${p.steps} ${word}.`;
+  if (p.unsettled) return `${head} \u00b7 Still open until 12:00 today. Nothing is decided yet.`;
   if (p.grace) return `${head} \u00b7 A grace week: the first week of a new rhythm is never counted against you.`;
   const back = stepBack(p, names);
   return `${head} \u00b7 A rested ${unit}${back ? `: ${back}, and your longest streak stays` : ': your world kept your place'}.`;
 }
 
-function periodRow(p, today, names) {
+function periodRow(p, today, names, lateSet = new Set()) {
   let state = 'rest';
   if (p.current) state = 'current';
   else if (p.done) state = 'on';
+  else if (p.unsettled) state = 'open';
   else if (p.grace) state = 'grace';
   const word = p.kind === 'week' ? 'week' : 'block';
-  const result = { current: `This ${word}`, on: p.kind === 'week' ? 'Completed' : 'Done', grace: 'Grace week', rest: `Rested ${word}` }[state];
+  const result = { current: `This ${word}`, on: p.kind === 'week' ? 'Completed' : 'Done', open: 'Still open', grace: 'Grace week', rest: `Rested ${word}` }[state];
   const first = p.kind === 'week' ? sundayOf(p.start) : p.start;
   const length = p.kind === 'week' ? 7 : diffDays(p.start, p.end) + 1;
   const mine = new Set(p.days);
   const dots = Array.from({ length }, (_, i) => {
     const d = addDays(first, i);
-    return { on: mine.has(d), na: d < p.start || d > p.end || d > today };
+    return { on: mine.has(d), late: mine.has(d) && lateSet.has(d), na: d < p.start || d > p.end || d > today };
   });
   const count = p.kind === 'week' ? `${p.count} of ${p.goal}` : '';
   const chip = [count, state === 'current' && p.done ? `Done · ${result}` : result].filter(Boolean).join(' · ');
-  return { key: `p:${p.start}`, kind: p.kind, state, label: rangeLabel(p.start, p.end), dots, chip, detail: periodDetail(p, names) };
+  return { key: `p:${p.start}`, kind: p.kind, state, label: rangeLabel(p.start, p.end), dots, chip, detail: periodDetail(p, names, lateSet) };
 }
 
-function dayRows(segDays, histMap, dayMap, today, names) {
+function dayRows(segDays, histMap, dayMap, today, names, late) {
   // Sunday-to-Saturday rows, newest first, from the first to the last day of the segment.
   const first = segDays[0];
   const last = segDays[segDays.length - 1];
@@ -173,9 +195,13 @@ function dayRows(segDays, histMap, dayMap, today, names) {
       if (!inSeg.has(d)) { cells.push({ blank: true, day: d }); continue; }
       const h = histMap.get(d);
       const p = dayMap.get(d);
-      const state = h.pressed ? 'on' : (h.partial ? 'part' : (h.resting ? 'rest' : 'open'));
-      const word = { on: 'pressed', part: 'partly done', rest: 'rested', open: 'open' }[state];
-      cells.push({ key: `d:${d}`, day: d, n: parts(d)[2], state, today: d === today, label: `${fmtDay(d)}, ${d === today ? 'today, ' : ''}${word}`, detail: dayDetail(h, p, today, names) });
+      const isLate = h.pressed && late.set.has(d);
+      const state = isLate ? 'late' : (h.pressed ? 'on' : (h.partial ? 'part' : (h.resting ? 'rest' : 'open')));
+      const word = { on: 'pressed', late: 'logged late', part: 'partly done', rest: 'rested', open: 'open' }[state];
+      const isY = d === late.st.day;
+      const cell = { key: `d:${d}`, day: d, n: parts(d)[2], state, today: d === today, label: `${fmtDay(d)}, ${d === today ? 'today, ' : ''}${word}`, detail: dayDetail(h, p, today, names, { late: isLate, yesterday: isY ? late.st : null, avoid: late.avoid }) };
+      if (isY && late.st.eligible) cell.late = true;
+      cells.push(cell);
     }
     const [, m, d] = parts(sun);
     rows.push({ sunday: sun, month: sun === sundayOf(first) || d <= 7 ? MONTHS[m - 1] : '', cells });
@@ -185,7 +211,7 @@ function dayRows(segDays, histMap, dayMap, today, names) {
 
 const RHYTHM = { day: 'Daily rhythm', week: 'Weekly rhythm', days: 'Rhythm of day blocks' };
 
-function summaryText(periods, segsKind, histCells, today) {
+function summaryText(periods, segsKind, histCells, today, lateSet) {
   const last = periods[periods.length - 1];
   if (segsKind === 'day') {
     let cells = histCells.filter((c) => c.day <= today).slice(-8);
@@ -199,12 +225,16 @@ function summaryText(periods, segsKind, histCells, today) {
     const g = last.goal;
     const any = cells.filter((c) => c.pressed || c.partial).length;
     if (!any) return 'Your world is resting and keeping your place. One press today starts it growing again.';
-    if (pressed === n) return `You ${g > 1 ? `finished all ${g} presses` : 'pressed'} on all of the last ${n} days. Your world is growing well.`;
+    const lateN = cells.filter((c) => c.pressed && lateSet.has(c.day)).length;
+    const lateNote = lateN ? ` ${lateN} of those ${lateN === 1 ? 'was' : 'were'} logged late.` : '';
+    if (pressed === n) return `You ${g > 1 ? `finished all ${g} presses` : 'pressed'} on all of the last ${n} days.${lateNote} Your world is growing well.`;
     const lead = g > 1 ? `You pressed on ${any} of the last ${n} days${pressed ? ` and finished all ${g} presses on ${pressed}` : ''}.` : `You pressed ${pressed} of the last ${n} days.`;
-    return `${lead} Rested days are part of the rhythm, and your world is still growing.`;
+    return `${lead}${lateNote} Rested days are part of the rhythm, and your world is still growing.`;
   }
-  const ended = periods.filter((p) => p.kind === segsKind && !p.current && !(p.grace && !p.done)).slice(-6);
+  const ended = periods.filter((p) => p.kind === segsKind && !p.current && !p.unsettled && !(p.grace && !p.done)).slice(-6);
   const done = ended.filter((p) => p.done).length;
+  const lateN = ended.filter((p) => p.done && lateIn(p, lateSet)).length;
+  const lateNote = lateN ? ` ${lateN} of those ${lateN === 1 ? 'was' : 'were'} logged late.` : '';
   const unit = segsKind === 'week' ? 'weeks' : `blocks of ${last.n} days`;
   const cur = last.current ? last : null;
   let now = '';
@@ -215,21 +245,28 @@ function summaryText(periods, segsKind, histCells, today) {
     now = cur.done ? ' This block is done.' : ' This block is open, and one press finishes it.';
   }
   if (!ended.length) return `Your first ${segsKind === 'week' ? 'week' : 'block'} is underway. Everything you press now counts.${now}`;
-  return `You completed ${done} of your last ${ended.length === 1 ? (segsKind === 'week' ? 'week' : `block of ${last.n} days`) : `${ended.length} ${unit}`}. Rested ${segsKind === 'week' ? 'weeks' : 'blocks'} are part of the rhythm.${now}`;
+  return `You completed ${done} of your last ${ended.length === 1 ? (segsKind === 'week' ? 'week' : `block of ${last.n} days`) : `${ended.length} ${unit}`}.${lateNote} Rested ${segsKind === 'week' ? 'weeks' : 'blocks'} are part of the rhythm.${now}`;
 }
+
+const cellsInModel = (segments) => segments.flatMap((g) => (g.kind === 'day' ? g.rows.flatMap((r) => r.cells.filter((c) => !c.blank)) : []));
 
 /**
  * The view model of the stats layer.
  * @param presses game days with a Press
  * @param now the clock, passed in
  * @param log the frequency log
- * @param opts { stageNames } the world's own Stage names
+ * @param opts { stageNames, type, latePresses } the world's own Stage names, the habit type ('avoid' or Do) and its late Presses
  */
 export function buildStats(presses, now, log, opts = {}) {
   const names = opts.stageNames && opts.stageNames.length === STAGES.length ? opts.stageNames : GENERIC_NAMES;
   const today = gameDay(now);
-  const s = derive(presses, now, log);
-  const periods = periodHistory(presses, now, log);
+  const dopts = { type: opts.type };
+  const lateList = Array.isArray(opts.latePresses) ? opts.latePresses : [];
+  const lateSet = new Set(lateList);
+  const avoid = opts.type === 'avoid';
+  const st = lateStatus(presses, lateList, now, log, opts.type);
+  const s = derive(presses, now, log, dopts);
+  const periods = periodHistory(presses, now, log, dopts);
   if (!periods.length) {
     return { empty: true, frequency: s.frequency, message: 'Your first press starts the story.', sub: `Your rhythm: ${frequencyLabel(s.frequency)}.` };
   }
@@ -245,7 +282,7 @@ export function buildStats(presses, now, log, opts = {}) {
   // History: segments of consecutive periods with the same kind, newest first, back at most HISTORY_WEEKS weeks.
   const cutoff = addDays(sundayOf(today), -7 * (HISTORY_WEEKS - 1));
   const shown = periods.filter((p) => p.end >= cutoff);
-  const hist = history(presses, now, HISTORY_WEEKS * 7 + 7, log);
+  const hist = history(presses, now, HISTORY_WEEKS * 7 + 7, log, dopts);
   const histMap = new Map(hist.map((h) => [h.day, h]));
   const dayMap = new Map();
   for (const p of shown) if (p.kind === 'day') dayMap.set(p.start, p);
@@ -257,32 +294,54 @@ export function buildStats(presses, now, log, opts = {}) {
   const segments = groups.reverse().map((g) => {
     if (g.kind === 'day') {
       const segDays = g.items.map((p) => p.start).filter((d) => d >= cutoff);
-      return { kind: 'day', heading: RHYTHM.day, rows: dayRows(segDays, histMap, dayMap, today, names), partialSeen: g.items.some((p) => p.goal > 1) || segDays.some((d) => histMap.get(d) && histMap.get(d).partial) };
+      return { kind: 'day', heading: RHYTHM.day, rows: dayRows(segDays, histMap, dayMap, today, names, { set: lateSet, st, avoid }), partialSeen: g.items.some((p) => p.goal > 1) || segDays.some((d) => histMap.get(d) && histMap.get(d).partial) };
     }
-    return { kind: g.kind, heading: RHYTHM[g.kind], rows: g.items.slice().reverse().map((p) => periodRow(p, today, names)) };
+    return { kind: g.kind, heading: RHYTHM[g.kind], rows: g.items.slice().reverse().map((p) => periodRow(p, today, names, lateSet)) };
   });
 
+  const lateShown = presses.some((d) => lateSet.has(d) && d >= cutoff);
   const legend = [];
   const add = (cls, glyph, text) => { if (!legend.some((l) => l.cls === cls && l.text === text)) legend.push({ cls, glyph, text }); };
   for (const g of segments) {
     if (g.kind === 'day') {
       add('on', '✓', 'Pressed');
+      if (lateShown) add('late', '↺', 'Logged late');
       if (g.partialSeen) add('part', '', 'Partly done');
       add('rest', '–', 'Rested');
       add('today', '', 'Today');
     } else if (g.kind === 'week') {
       add('on', '✓', 'Completed week');
+      if (lateShown) add('late', '↺', 'Logged late');
+      if (g.rows.some((r) => r.state === 'open')) add('open', '', 'Still open');
       add('rest', '–', 'Rested week');
       add('grace', '', 'Grace week');
       add('today', '', 'This week');
     } else {
       add('on', '✓', 'Done');
+      if (lateShown) add('late', '↺', 'Logged late');
+      if (g.rows.some((r) => r.state === 'open')) add('open', '', 'Still open');
       add('rest', '–', 'Rested block');
       add('today', '', 'This block');
     }
   }
 
   const histCells = hist.filter((h) => dayMap.has(h.day));
+  // Late logging: attached to yesterday's cell in the calendar when that cell exists, else a "Yesterday" cell above History.
+  const hasCell = cellsInModel(segments).some((c) => c.day === st.day);
+  const attached = st.eligible && st.kind === 'day' && hasCell;
+  const late = attached ? { quota: quotaLine(st.left) } : null;
+  let quota = '';
+  if (st.open && st.kind === 'day' && hasCell && (st.eligible || st.reason === 'quota' || (st.reason === 'done' && lateSet.has(st.day)))) quota = quotaLine(st.left);
+  let yesterday = null;
+  if (st.open && !attached && ['done', 'quota', null].includes(st.reason) && st.kind && !(st.kind === 'day' && hasCell)) {
+    const word = st.kind === 'week' ? 'week' : (st.kind === 'days' ? 'block' : 'day');
+    const pressed = presses.includes(st.day);
+    yesterday = {
+      day: st.day, label: fmtDay(st.day), eligible: st.eligible, kind: st.kind,
+      text: st.eligible ? 'Open until 12:00. A late log keeps your streak going.' : (pressed ? 'Pressed.' : (st.reason === 'quota' ? quotaLine(0) : `Nothing to fix: this ${word} is already done.`)),
+      quota: st.eligible || st.reason === 'quota' ? quotaLine(st.left) : '',
+    };
+  }
   return {
     empty: false,
     frequency: f,
@@ -291,9 +350,11 @@ export function buildStats(presses, now, log, opts = {}) {
     journey: journey(s, names),
     segments,
     legend,
-    summary: summaryText(periods, cur.kind, histCells, today),
-    detailHint: 'Tap any mark to see its story.',
-    _periods: periods,
+    summary: summaryText(periods, cur.kind, histCells, today, lateSet),
+    detailHint: attached ? 'Yesterday is still open. Tap it to log it, or tap any mark to see its story.' : 'Tap any mark to see its story.',
+    late,
+    quota,
+    yesterday,
   };
 }
 
@@ -301,7 +362,7 @@ export function buildStats(presses, now, log, opts = {}) {
 // HTML
 // ---------------------------------------------------------------------------------------------
 
-const GLYPH = { on: '✓', rest: '–' };
+const GLYPH = { on: '✓', rest: '–', late: '↺' };
 
 function dotsHtml(dots, kind) {
   const on = dots.filter((d) => d.state.startsWith('on'));
@@ -314,14 +375,14 @@ function calendarHtml(rows) {
   const head = `<div class="st-dow" aria-hidden="true"><span></span>${DAY_LETTER.map((l) => `<span>${l}</span>`).join('')}</div>`;
   const body = rows.map((r) => `<div class="st-wk"><span class="st-mo" aria-hidden="true">${r.month}</span>${r.cells.map((c) => (c.blank
     ? '<span class="c blank" aria-hidden="true"></span>'
-    : `<button type="button" class="c ${c.state}${c.today ? ' today' : ''}" data-key="${c.key}" data-detail="${esc(c.detail)}" aria-label="${esc(c.label)}" aria-pressed="false">${c.n}${GLYPH[c.state] ? `<u aria-hidden="true">${GLYPH[c.state]}</u>` : ''}</button>`)).join('')}</div>`).join('');
+    : `<button type="button" class="c ${c.state}${c.today ? ' today' : ''}" data-key="${c.key}" data-detail="${esc(c.detail)}"${c.late ? ' data-late="1"' : ''} aria-label="${esc(c.label)}" aria-pressed="false">${c.n}${GLYPH[c.state] ? `<u aria-hidden="true">${GLYPH[c.state]}</u>` : ''}</button>`)).join('')}</div>`).join('');
   return `<div class="st-cal" tabindex="-1" role="group" aria-label="Calendar, newest week first">${head}${body}</div>`;
 }
 
 function rowsHtml(rows) {
   const body = rows.map((r) => {
     const icon = r.state === 'current' ? '<span class="sw today" aria-hidden="true"></span>' : `<span class="sw ${r.state}" aria-hidden="true">${GLYPH[r.state] || ''}</span>`;
-    const dots = r.dots.map((d) => `<i class="${d.on ? 'on' : ''}${d.na ? ' na' : ''}"></i>`).join('');
+    const dots = r.dots.map((d) => `<i class="${d.on ? 'on' : ''}${d.late ? ' late' : ''}${d.na ? ' na' : ''}"></i>`).join('');
     return `<button type="button" class="st-row ${r.state === 'current' ? 'cur' : ''}" data-key="${r.key}" data-detail="${esc(r.detail)}" aria-pressed="false" aria-label="${esc(`${r.label}, ${r.chip}`)}"><span class="st-rl"><b>${esc(r.label)}</b><span class="st-mini" aria-hidden="true">${dots}</span></span><span class="st-chip">${icon}<span>${esc(r.chip)}</span></span></button>`;
   }).join('');
   return `<div class="st-rows" role="group" aria-label="Newest first">${body}</div>`;
@@ -342,11 +403,17 @@ export function renderStatsHtml(m) {
   const legend = m.legend.map((l) => `<div><span class="sw ${l.cls}" aria-hidden="true">${esc(l.glyph)}</span>${esc(l.text)}</div>`).join('');
   const calendarOnly = m.segments.every((g) => g.kind === 'day');
   const sub = calendarOnly ? 'Sunday to Saturday, newest week first' : 'Newest first';
+  const lateBtn = (q) => `<button type="button" class="st-late-go" data-late-go>Log yesterday</button><span class="st-small">${esc(q)}</span>`;
+  const yd = m.yesterday
+    ? `<h2 class="st-h">Yesterday</h2><div class="st-card st-yday"><p class="st-big">${esc(m.yesterday.label)}</p><p class="st-small">${esc(m.yesterday.text)}</p>${m.yesterday.eligible ? `<div class="st-late">${lateBtn(m.yesterday.quota)}</div>` : (m.yesterday.quota ? `<p class="st-small">${esc(m.yesterday.quota)}</p>` : '')}</div>`
+    : '';
+  const quotaP = m.quota ? `<p class="st-small st-quota">${esc(m.quota)}</p>` : '';
+  const lateRow = m.late ? `<div class="st-late" data-late-row hidden>${lateBtn(m.late.quota)}</div>` : '';
   return `<div class="stats-body">${back}`
     + `<h2 class="st-h">This period</h2><div class="st-card"><p class="st-big">${esc(c.title)}${c.check ? ' <span aria-hidden="true">&#10003;</span>' : ''}</p>${c.dots ? dotsHtml(c.dots, c.kind) : ''}<p class="st-small">${esc(c.sub)}</p></div>`
     + `<h2 class="st-h">Key numbers</h2><div class="st-nums">${nums}</div>`
     + `<h2 class="st-h">World journey</h2><div class="st-card"><p class="st-big">${esc(j.title)}</p><p class="st-small">${esc(j.sub)}</p>${bar}<p class="st-small">${esc(j.foot)}</p></div>`
-    + `<h2 class="st-h">History</h2><p class="st-small st-sub">${sub}</p>${hist}<p class="st-detail" data-detail-out role="status" aria-live="polite">${esc(m.detailHint)}</p>`
+    + `${yd}<h2 class="st-h">History</h2><p class="st-small st-sub">${sub}</p>${quotaP}${hist}<p class="st-detail" data-detail-out role="status" aria-live="polite">${esc(m.detailHint)}</p>${lateRow}`
     + `<h2 class="st-h">What the marks mean</h2><div class="st-legend">${legend}</div>`
     + `<h2 class="st-h">Summary</h2><p class="st-sum">${esc(m.summary)}</p></div>`;
 }

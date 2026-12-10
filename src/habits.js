@@ -1,4 +1,5 @@
-// The habit model: pure functions over a list of habits. A habit is { id, theme, habit, presses, seenMilestones, frequencyLog? }.
+// The habit model: pure functions over a list of habits. A habit is { id, theme, habit, presses, seenMilestones, frequencyLog?, type?, latePresses? }.
+// `type` is 'avoid' for an Avoid habit and absent for a Do habit.
 // `habit` is the name, as it has always been stored. Order in the list is the swipe order.
 // No clock, no DOM, no Math.random: ids come from the `rand` the caller passes.
 
@@ -21,14 +22,16 @@ export function defaultTheme(habits) {
 
 /**
  * Adds a habit at the end of the list. Returns { habit, habits } or null when the list is full, the theme is unknown
- * or the name is blank. The frequency starts today, because a new habit has no Press to finish first.
+ * or the name is blank. An Avoid habit is always once a day. The frequency starts today, because a new habit has no Press to finish first.
  */
-export function createHabit(habits, { theme, name, frequency, now, rand }) {
+export function createHabit(habits, { theme, name, frequency, now, rand, type }) {
   const clean = cleanHabitName(name);
   if (habits.length >= MAX_HABITS || !isTheme(theme) || !clean) return null;
   const habit = { id: pickId(theme, habits, rand), theme, habit: clean.slice(0, 40), presses: [], seenMilestones: [] };
-  const log = scheduleChange([], normalizeFrequency(frequency), [], now);
+  const avoid = type === 'avoid';
+  const log = scheduleChange([], avoid ? { kind: 'day', n: 1 } : normalizeFrequency(frequency), [], now); // Avoid is once a day, always
   if (log.length) habit.frequencyLog = log;
+  if (avoid) habit.type = 'avoid';
   return { habit, habits: [...habits, habit] };
 }
 

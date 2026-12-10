@@ -69,6 +69,19 @@ export function weekday(day) {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
+/**
+ * The last game day whose period is final at `now`. A period is final only after its late window, so a fix made
+ * in the window is never punished: Do periods settle at 12:00 the day after they end, Avoid days at 04:00 two days
+ * after. A weekly week that ends Saturday is therefore evaluated at Sunday 12:00. Pure calendar math on the
+ * device-local clock; `type` is 'avoid' or anything else (Do).
+ */
+export function settledThrough(now, type) {
+  const d = new Date(toMs(now));
+  if (type === 'avoid') return addDays(gameDay(now), -2);
+  const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return addDays(day, d.getHours() >= 12 ? -1 : -2);
+}
+
 /** Index of the Stage for a Streak. Streak 0 (nothing pressed yet) is Seed. */
 export function stageIndexForStreak(streak) {
   let idx = 0;
@@ -209,7 +222,7 @@ function countIn(p, days) {
  * Where today's period stands: { kind, n, goal, count, done, canPress, todayCount, periodEnd, daysUntilBack }.
  * `daysUntilBack` is how many game days until the Button returns (0 while it is available).
  */
-export function pressProgress(presses, now, log) {
+export function pressProgress(presses, now, log, _opts) {
   const today = gameDay(now);
   const p = periodAtPrepared(prep(log), today);
   const mine = upTo(presses, today).filter((d) => d >= p.start && d <= p.end);
@@ -238,8 +251,10 @@ export function press(presses, now, log) {
 /**
  * Period-by-period replay from the first Press to today. The single source of truth for steps, world day,
  * rested periods and Regression. `steps` counts completed periods; `world` is the world day the art renders from.
+ * `settled` is the last game day whose period is final (see settledThrough): a period that ended after it is still
+ * open to a late log, so it counts no miss, no unmet week and no rest until it settles.
  */
-function replay(days, today, log) {
+function replay(days, today, log, settled) {
   const periods = [];
   let steps = 0;
   let world = 0;
@@ -253,7 +268,7 @@ function replay(days, today, log) {
     const mine = [];
     while (i < days.length && days[i] <= p.end) mine.push(days[i++]);
     const count = countIn(p, mine);
-    const ended = p.end < today;
+    const ended = p.end <= settled;
     const stepsBefore = steps;
     const worldBefore = world;
     // A full calendar week that ended short of its goal, partial or empty, resets steps and regresses one stage.
@@ -279,7 +294,7 @@ function replay(days, today, log) {
     }
     if (p.kind !== 'week') weekMiss = false;
     if (steps > longest) longest = steps;
-    periods.push({ ...p, days: mine, count, done: count >= p.goal, ended, rested: p.kind === 'week' ? unmetWeek : ended && !count, stepsBefore, steps, world, misses, weekMiss });
+    periods.push({ ...p, days: mine, count, done: count >= p.goal, ended, past: p.end < today, rested: p.kind === 'week' ? unmetWeek : ended && !count, stepsBefore, steps, world, misses, weekMiss });
     d = addDays(p.end, 1);
   }
   return periods;
@@ -291,12 +306,12 @@ function replay(days, today, log) {
  * Entries add `partial: true` (some Presses, goal not yet met) or `free: true` (no Press was needed that day)
  * only when they apply, so a once-a-day history is unchanged.
  */
-export function history(presses, now, days = 84, log) {
+export function history(presses, now, days = 84, log, opts) {
   const today = gameDay(now);
   const list = upTo(presses, today).sort();
   if (!list.length) return [];
   const out = [];
-  for (const p of replay(list, today, prep(log))) {
+  for (const p of replay(list, today, prep(log), settledThrough(now, opts && opts.type))) {
     const perDay = new Map();
     for (const d of p.days) perDay.set(d, (perDay.get(d) || 0) + 1);
     let seen = 0;
@@ -325,18 +340,20 @@ export function history(presses, now, days = 84, log) {
  * { start, end, kind, n, goal, count, days, done, rested, grace, current, steps, stepsBefore, world, worldBefore }:
  * `days` are the game days with a Press, `rested` an ended period with a rested result, `grace` a weekly grace week,
  * `current` the period that holds today (still open), `steps` and `world` the values at the end of the period.
+ * `unsettled: true` is added only to a past period still inside its late window (no result yet).
  */
-export function periodHistory(presses, now, log) {
+export function periodHistory(presses, now, log, opts) {
   const today = gameDay(now);
   const list = upTo(presses, today).sort();
   if (!list.length) return [];
   let worldBefore = 0;
-  return replay(list, today, prep(log)).map((p) => {
+  return replay(list, today, prep(log), settledThrough(now, opts && opts.type)).map((p) => {
     const out = {
       start: p.start, end: p.end, kind: p.kind, n: p.n, goal: p.goal, count: p.count, days: p.days,
-      done: p.done, rested: p.rested, grace: p.grace === true, current: !p.ended,
+      done: p.done, rested: p.rested, grace: p.grace === true, current: !p.past,
       steps: p.steps, stepsBefore: p.stepsBefore, world: p.world, worldBefore,
     };
+    if (!p.ended && p.past) out.unsettled = true;
     worldBefore = p.world;
     return out;
   });
@@ -347,7 +364,7 @@ export function periodHistory(presses, now, log) {
  * `streak` is the world day the art and Stages use. `steps` is the number shown to the user: completed periods.
  * For a once-a-day habit they are the same number.
  */
-export function derive(presses, now, log) {
+export function derive(presses, now, log, opts) {
   const L = prep(log);
   const today = gameDay(now);
   const days = upTo(presses, today).sort();
@@ -372,14 +389,16 @@ export function derive(presses, now, log) {
   };
   if (!days.length) return finish(base);
 
-  const periods = replay(days, today, L);
+  const periods = replay(days, today, L, settledThrough(now, opts && opts.type));
   const last = periods[periods.length - 1];
   let longest = 0;
   for (const p of periods) if (p.steps > longest) longest = p.steps;
   // The open period joins the Completion Rate once it is done, and always when it is a single day (today).
   const countLast = !last.ended && (last.done || last.length === 1);
-  const denominator = periods.filter((p) => p.ended).length + (countLast ? 1 : 0);
-  const completed = periods.filter((p) => p.done && (p.ended || countLast)).length;
+  // A past period still in its late window joins only once it is done; an empty one waits until it settles.
+  const final = (p) => p.ended || (p.past && p.done);
+  const denominator = periods.filter(final).length + (countLast ? 1 : 0);
+  const completed = periods.filter((p) => p.done && (final(p) || (p === last && countLast))).length;
   return finish({
     ...base,
     hasPressed: true,
